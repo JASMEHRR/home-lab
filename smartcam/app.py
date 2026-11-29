@@ -4,6 +4,7 @@ Smart camera: the EyeToy recognises who walks in and reads hand gestures, and dr
   py smartcam/app.py --enroll JasMehr   learn a face (look at the camera, turn your head a little, ~15 s)
   py smartcam/app.py                    run it (q or Esc to quit)
   py smartcam/app.py --no-lights        camera only, for testing
+  py smartcam/app.py --no-echo          do not run Alexa routines
 
 What does what is in rules.py (gestures) and lights.py (scene colours).
 """
@@ -23,6 +24,7 @@ import numpy as np               # noqa: E402
 import usb1                      # noqa: E402
 
 from rules import Rules          # noqa: E402
+import echo                       # noqa: E402
 
 MODELS = os.path.join(ROOT, "posture", "models")
 FACES = os.path.join(HERE, "faces")
@@ -140,6 +142,8 @@ def run(args):
                     print(time.strftime("%H:%M:%S"), event, flush=True)
                     if lights:
                         lights.show(scene)
+                    if not args.no_echo:
+                        echo.fire(scene)
                 label(view, f"hand: {g or '-'}", 25)
                 if now - event_at < 3:
                     label(view, event, 50, (0, 255, 255))
@@ -157,4 +161,5 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--enroll", metavar="NAME")
     p.add_argument("--no-lights", action="store_true")
+    p.add_argument("--no-echo", action="store_true")
     run(p.parse_args())

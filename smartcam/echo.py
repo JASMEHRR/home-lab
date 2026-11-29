@@ -1,0 +1,53 @@
+"""
+Runs Alexa routines on the Echo through the Voice Monkey skill (works from any Wi-Fi).
+
+In smartcam/.env:
+  VOICEMONKEY_TOKEN=...            (Voice Monkey dashboard > API)
+  ECHO_WELCOME=welcome-monkey      (one line per scene you want; the value is the Voice Monkey trigger ID)
+  ECHO_PARTY=party-monkey
+Scenes: welcome, focus, warm, dim, party, chill, off. Scenes without a line do nothing on the Echo.
+
+Run `py smartcam/echo.py welcome` to test one.
+"""
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+from lights import read_env
+
+API = "https://api-v2.voicemonkey.io/trigger"
+
+
+def trigger_url(env, scene):
+    token, device = env.get("VOICEMONKEY_TOKEN"), env.get("ECHO_" + scene.upper())
+    if not token or not device:
+        return None
+    return API + "?" + urllib.parse.urlencode({"token": token, "device": device})
+
+
+def fire(scene):
+    """Sends the routine for this scene in the background. Returns False if the scene has no routine set."""
+    url = trigger_url(read_env(), scene)
+    if not url:
+        return False
+
+    def send():
+        try:
+            with urllib.request.urlopen(url, timeout=8) as r:
+                r.read()
+        except Exception as e:
+            print(time.strftime("%H:%M:%S"), f"echo error ({scene}): {type(e).__name__}", flush=True)
+
+    threading.Thread(target=send, daemon=True).start()
+    return True
+
+
+if __name__ == "__main__":
+    scene = sys.argv[1] if len(sys.argv) > 1 else "welcome"
+    url = trigger_url(read_env(), scene)
+    if not url:
+        sys.exit(f"Add VOICEMONKEY_TOKEN and ECHO_{scene.upper()} to smartcam/.env first")
+    with urllib.request.urlopen(url, timeout=8) as r:
+        print("Echo:", r.status, r.read()[:200].decode(errors="replace"))
