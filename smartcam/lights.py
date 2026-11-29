@@ -66,7 +66,7 @@ def ensure_env_template():
 
 
 async def find_strip(client):
-    async for found in client.discover_devices("255.255.255.255", 5):
+    async for found in await client.discover_devices("255.255.255.255", 5):
         try:
             dev = found.get()
         except Exception:
