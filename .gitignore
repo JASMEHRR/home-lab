@@ -19,3 +19,7 @@ __pycache__/
 send-to-tv/keystore/
 posture/data/
 posture/calibration.json
+
+# smart camera: Tapo login and learned faces stay on the laptop
+smartcam/.env
+smartcam/faces/

@@ -1,0 +1,159 @@
+"""
+Tapo L900 light strip control, run on a background thread so the camera never waits for Wi-Fi.
+
+Login comes from smartcam/.env:
+  TAPO_EMAIL=you@example.com
+  TAPO_PASSWORD=your-tapo-password
+  TAPO_IP=192.168.x.x        (optional: found automatically and saved to .env if missing)
+
+Run `py smartcam/lights.py` to find the strip and flash it once as a test.
+"""
+import asyncio
+import os
+import queue
+import sys
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LIBS = r"C:\Users\jasme\posture-pylibs"
+if os.path.isdir(LIBS) and LIBS not in sys.path:
+    sys.path.insert(0, LIBS)
+
+from tapo import ApiClient  # noqa: E402
+
+ENV_PATH = os.path.join(HERE, ".env")
+
+# name: (hue 0-360, saturation 0-100, brightness 1-100); None = turn off
+SCENES = {
+    "welcome": (0, 100, 100),     # red, when I walk in
+    "focus": "white",             # open palm: bright cool white
+    "warm": "warm",               # thumbs up: cosy warm white
+    "party": (280, 100, 100),     # peace sign: purple
+    "chill": (210, 90, 40),       # pointing up: dim blue
+    "dim": "dim",                 # thumbs down: very low warm
+    "off": None,                  # fist
+}
+
+
+def read_env():
+    env = {}
+    if os.path.isfile(ENV_PATH):
+        with open(ENV_PATH, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    env[k.strip()] = v.strip().strip('"')
+    return env
+
+
+def save_env_value(key, value):
+    lines = []
+    if os.path.isfile(ENV_PATH):
+        with open(ENV_PATH, encoding="utf-8") as f:
+            lines = [l for l in f.read().splitlines() if not l.startswith(key + "=")]
+    lines.append(f"{key}={value}")
+    with open(ENV_PATH, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+
+def ensure_env_template():
+    if not os.path.isfile(ENV_PATH):
+        with open(ENV_PATH, "w", encoding="utf-8") as f:
+            f.write("# Fill these two lines with your Tapo app login. This file never leaves the laptop.\n"
+                    "TAPO_EMAIL=\nTAPO_PASSWORD=\n")
+
+
+async def find_strip(client):
+    async for found in client.discover_devices("255.255.255.255", 5):
+        try:
+            dev = found.get()
+        except Exception:
+            continue
+        if dev.model.upper().startswith("L9"):
+            return dev.address[0] if isinstance(dev.address, tuple) else str(dev.address)
+    return None
+
+
+async def connect():
+    env = read_env()
+    email, password = env.get("TAPO_EMAIL"), env.get("TAPO_PASSWORD")
+    if not email or not password:
+        ensure_env_template()
+        raise RuntimeError(f"Fill TAPO_EMAIL and TAPO_PASSWORD in {ENV_PATH}")
+    client = ApiClient(email, password)
+    ip = env.get("TAPO_IP")
+    if ip:
+        try:
+            return await client.l900(ip)
+        except Exception:
+            pass                               # IP changed; look again
+    ip = await find_strip(client)
+    if not ip:
+        raise RuntimeError("Could not find the L900 strip on this Wi-Fi. Is it on and on the same network?")
+    save_env_value("TAPO_IP", ip)
+    return await client.l900(ip)
+
+
+async def apply(strip, scene):
+    spec = SCENES[scene]
+    if spec is None:
+        await strip.off()
+        return
+    if spec == "white":
+        await strip.set().on().brightness(100).color_temperature(5500).send(strip)
+    elif spec == "warm":
+        await strip.set().on().brightness(70).color_temperature(2700).send(strip)
+    elif spec == "dim":
+        await strip.set().on().brightness(5).color_temperature(2500).send(strip)
+    else:
+        hue, sat, bri = spec
+        await strip.set().on().brightness(bri).hue_saturation(hue, sat).send(strip)
+
+
+class Lights(threading.Thread):
+    """Call .show("welcome") from any thread. Only the newest request is sent."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.q = queue.Queue()
+        self.status = "connecting to lights"
+        self.current = None
+
+    def show(self, scene):
+        if scene != self.current:
+            self.current = scene
+            self.q.put(scene)
+
+    def run(self):
+        asyncio.run(self._main())
+
+    async def _main(self):
+        strip = None
+        while True:
+            scene = await asyncio.to_thread(self.q.get)
+            while not self.q.empty():
+                scene = self.q.get_nowait()
+            for attempt in range(2):
+                try:
+                    if strip is None:
+                        strip = await connect()
+                    await apply(strip, scene)
+                    self.status = f"lights: {scene}"
+                    break
+                except Exception as e:
+                    strip = None
+                    self.status = f"lights error: {e}"[:80]
+                    print(time.strftime("%H:%M:%S"), self.status, flush=True)
+
+
+if __name__ == "__main__":
+    async def test():
+        strip = await connect()
+        print("Found strip at", read_env().get("TAPO_IP"))
+        for s in ("welcome", "party", "focus"):
+            print("scene", s)
+            await apply(strip, s)
+            await asyncio.sleep(1.5)
+    asyncio.run(test())
