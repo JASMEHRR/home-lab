@@ -16,6 +16,7 @@ import os
 import random
 import subprocess
 import sys
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -39,8 +40,8 @@ GREETINGS = [
 
 
 def is_wake(text):
-    words = text.split()
-    return "jarvis" in words and "back" in words
+    """"Jarvis" alone is enough: the small model often hears "jarvis" but loses "I'm back"."""
+    return "jarvis" in text.split()
 
 
 async def talk_pulse(strip, seconds, wait=0.0):
@@ -180,14 +181,20 @@ async def listen():
 
     print('Listening. Say "Jarvis, I\'m back". Ctrl+C to stop.', flush=True)
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
+        last_text, last_reply = "", 0.0
         while True:
             data = await blocks.get()
             if rec.AcceptWaveform(data):
                 text = json.loads(rec.Result()).get("text", "")
             else:
                 text = json.loads(rec.PartialResult()).get("partial", "")   # react mid-sentence, not after the pause
-            if is_wake(text):
+            if text and text != last_text and text != "[unk]":
+                print("  hearing:", text, flush=True)          # everything it picks up, to see what it misses
+                last_text = text
+            if is_wake(text) and time.time() - last_reply > 4:
                 print("heard:", text, flush=True)
+                last_reply = time.time()
+                last_text = ""
                 rec.Reset()
                 while not blocks.empty():
                     blocks.get_nowait()
