@@ -24,3 +24,4 @@ posture/calibration.json
 smartcam/.env
 smartcam/faces/
 smartcam/models/
+smartcam/voice/

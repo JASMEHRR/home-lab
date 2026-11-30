@@ -5,7 +5,9 @@ Jarvis: say "Jarvis, I'm back" and the strip pulses cyan like Jarvis talking, wh
   py smartcam/jarvis.py --test    run the reply once without listening
 
 Speech is recognised on the laptop (Vosk, offline); nothing you say leaves the laptop.
-The Echo answer needs VOICEMONKEY_TOKEN in smartcam/.env; it speaks on the JARVIS speaker in the Brian voice. Without it, the laptop speaks instead.
+The laptop answers in Ascend's ElevenLabs Jarvis voice, from clips recorded once with --record
+(needs a network that allows ElevenLabs; college Wi-Fi blocks it). Until then it uses the Windows voice.
+  py smartcam/jarvis.py --record  record the greetings once
 """
 import argparse
 import asyncio
@@ -53,7 +55,59 @@ async def talk_pulse(strip, wait=0.0):
     await strip.set_brightness(70)
 
 
+VOICE_DIR = os.path.join(HERE, "voice")
+ASCEND_ENV = "C:/Users/jasme/antigravity/Ascend-live/.env"
+ASCEND_VOICE = "onwK4e9ZLuTAKqWW03F9"   # Daniel, British: Ascend's first Jarvis voice (override with JARVIS_VOICE_ID)
+
+
+def clip_path(line):
+    import hashlib
+    return os.path.join(VOICE_DIR, hashlib.sha1(line.encode()).hexdigest()[:12] + ".mp3")
+
+
+def eleven_key():
+    key = lights.read_env().get("ELEVENLABS_API_KEY")
+    if not key and os.path.isfile(ASCEND_ENV):
+        with open(ASCEND_ENV, encoding="utf-8") as f:
+            for row in f:
+                if row.startswith("ELEVENLABS_API_KEY="):
+                    key = row.split("=", 1)[1].strip().strip('"')
+    return key
+
+
+def record_clips():
+    """Records every greeting once in Ascend's ElevenLabs voice. Needs a network that allows ElevenLabs."""
+    import urllib.request
+    key = eleven_key()
+    if not key:
+        sys.exit("No ElevenLabs key found (ELEVENLABS_API_KEY in smartcam/.env or Ascend's .env)")
+    voice = lights.read_env().get("JARVIS_VOICE_ID", ASCEND_VOICE)
+    os.makedirs(VOICE_DIR, exist_ok=True)
+    for line in GREETINGS:
+        path = clip_path(line)
+        if os.path.isfile(path):
+            continue
+        req = urllib.request.Request(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_64",
+            data=json.dumps({"text": line, "model_id": "eleven_flash_v2_5"}).encode(),
+            headers={"xi-api-key": key, "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=20) as r, open(path, "wb") as f:
+            f.write(r.read())
+        print("recorded:", line)
+
+
+def play_clip(path):
+    ps = ("Add-Type -AssemblyName PresentationCore; "
+          "$p = New-Object System.Windows.Media.MediaPlayer; "
+          f"$p.Open([uri]'{path}'); $p.Play(); Start-Sleep 1; "
+          "while ($p.Position -lt $p.NaturalDuration.TimeSpan) { Start-Sleep -Milliseconds 200 }")
+    subprocess.Popen(["powershell", "-NoProfile", "-Command", ps], creationflags=0x08000000)
+
+
 def speak_on_laptop(line):
+    if os.path.isfile(clip_path(line)):
+        play_clip(clip_path(line))
+        return
     ps = ("Add-Type -AssemblyName System.Speech; "
           "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
           f"$s.Speak('{line}')")
@@ -63,9 +117,8 @@ def speak_on_laptop(line):
 async def respond(strip):
     line = random.choice(GREETINGS)
     print("Jarvis:", line, flush=True)
-    on_echo = echo.say(line, on_fail=lambda: speak_on_laptop(line))
-    if not on_echo:
-        speak_on_laptop(line)
+    speak_on_laptop(line)              # instant, in Ascend's voice once the clips are recorded
+    on_echo = False
     try:
         await asyncio.sleep(ECHO_DELAY - 1.5 if on_echo else 0)   # walk-in fade takes ~1.5 s to come back on
         await lights.apply(strip, "welcome")                      # same fade as walking in
@@ -109,7 +162,12 @@ async def test():
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--test", action="store_true")
+    p.add_argument("--record", action="store_true", help="record the greetings in Ascend's voice")
+    a = p.parse_args()
+    if a.record:
+        record_clips()
+        sys.exit()
     try:
-        asyncio.run(test() if p.parse_args().test else listen())
+        asyncio.run(test() if a.test else listen())
     except KeyboardInterrupt:
         pass
