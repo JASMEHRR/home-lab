@@ -28,7 +28,8 @@ ENV_PATH = os.path.join(HERE, ".env")
 SCENES = {
     "welcome": ("fade", 0, 100),     # red, using the strip's own off/on animation, when I walk in
     "breathe": ("breathe", 0, 100),  # red, fades up and down twice then stays on
-    "focus": "white",             # open palm: bright cool white
+    "on": (0, 100, 100),          # open palm: on, red
+    "focus": "white",             # bright cool white (no gesture yet)
     "warm": "warm",               # thumbs up: cosy warm white
     "party": (280, 100, 100),     # peace sign: purple
     "chill": (210, 90, 40),       # pointing up: dim blue

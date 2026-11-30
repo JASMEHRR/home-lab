@@ -12,7 +12,7 @@ def test_gesture_needs_hold():
     r = Rules()
     assert r.update(0, [], "Open_Palm")[0] is None
     assert r.update(0.3, [], "Open_Palm")[0] is None
-    assert r.update(0.7, [], "Open_Palm")[0] == "focus"
+    assert r.update(0.7, [], "Open_Palm")[0] == "on"
     assert r.update(1.5, [], "Open_Palm")[0] is None          # held on, no repeat
 
 

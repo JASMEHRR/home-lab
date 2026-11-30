@@ -1,7 +1,7 @@
 """Decides which light scene to show from what the camera sees. No camera or network here, so it is easy to test."""
 
 GESTURE_SCENES = {
-    "Open_Palm": "focus",
+    "Open_Palm": "on",
     "Closed_Fist": "off",
     "Thumb_Up": "warm",
     "Thumb_Down": "dim",
