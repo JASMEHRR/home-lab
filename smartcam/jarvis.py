@@ -77,7 +77,8 @@ def eleven_key():
 
 def record_clips():
     """Records every greeting once in Ascend's ElevenLabs voice. Needs a network that allows ElevenLabs."""
-    import urllib.request
+    import niquests
+    http = niquests.Session()
     key = eleven_key()
     if not key:
         sys.exit("No ElevenLabs key found (ELEVENLABS_API_KEY in smartcam/.env or Ascend's .env)")
@@ -87,12 +88,14 @@ def record_clips():
         path = clip_path(line)
         if os.path.isfile(path):
             continue
-        req = urllib.request.Request(
-            f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_64",
-            data=json.dumps({"text": line, "model_id": "eleven_flash_v2_5"}).encode(),
-            headers={"xi-api-key": key, "Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=20) as r, open(path, "wb") as f:
-            f.write(r.read())
+        # niquests, not urllib: some networks cut plain Python TLS to ElevenLabs but let this through
+        r = http.post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_64",
+                      json={"text": line, "model_id": "eleven_flash_v2_5"},
+                      headers={"xi-api-key": key}, timeout=30)
+        if r.status_code != 200:
+            sys.exit(f"ElevenLabs said {r.status_code}: {r.text[:200]}")
+        with open(path, "wb") as f:
+            f.write(r.content)
         print("recorded:", line)
 
 
