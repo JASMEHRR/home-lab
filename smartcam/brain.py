@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
+os.environ.setdefault("HF_HUB_OFFLINE", "1")   # the whisper model is already downloaded; never wait on the network
+
 OLLAMA = "http://127.0.0.1:11434"
 OLLAMA_EXE = os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
 LLM = "qwen3.5:4b"                    # qwen3:4b ignores think=false and reads out its reasoning
