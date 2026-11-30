@@ -67,7 +67,8 @@ async def respond(strip):
     if not on_echo:
         speak_on_laptop(line)
     try:
-        await talk_pulse(strip, ECHO_DELAY if on_echo else 0.3)
+        await asyncio.sleep(ECHO_DELAY - 1.5 if on_echo else 0)   # walk-in fade takes ~1.5 s to come back on
+        await lights.apply(strip, "welcome")                      # same fade as walking in
     except Exception as e:
         print("light error:", type(e).__name__, flush=True)
 

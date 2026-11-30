@@ -21,6 +21,7 @@ API = "https://api-v2.voicemonkey.io/trigger"
 SAY_API = "https://api-v2.voicemonkey.io/announcement"
 JARVIS_SPEAKER = "jarvis-cj8nk"     # the JARVIS speaker in Voice Monkey (override with ECHO_SPEAKER in .env)
 JARVIS_VOICE = "Brian"               # British male Alexa voice
+JARVIS_RATE = "115%"                 # speaking speed; Alexa's default felt slow (override with ECHO_RATE)
 
 
 def say(text):
@@ -31,7 +32,8 @@ def say(text):
         return False
     url = SAY_API + "?" + urllib.parse.urlencode({
         "token": token, "device": env.get("ECHO_SPEAKER", JARVIS_SPEAKER),
-        "text": text, "voice": env.get("ECHO_VOICE", JARVIS_VOICE)})
+        "text": f'<speak><prosody rate="{env.get("ECHO_RATE", JARVIS_RATE)}">{text}</prosody></speak>',
+        "voice": env.get("ECHO_VOICE", JARVIS_VOICE)})
 
     def send():
         try:
