@@ -125,23 +125,37 @@ def speak_on_laptop(line):
     subprocess.Popen(["powershell", "-NoProfile", "-Command", ps], creationflags=0x08000000)
 
 
+async def get_strip():
+    try:
+        return await lights.connect()
+    except Exception as e:
+        print("lights unavailable:", str(e)[:80], flush=True)
+        return None
+
+
 async def respond(strip):
+    if strip is None:
+        strip = await get_strip()
     line = random.choice(GREETINGS)
     print("Jarvis:", line, flush=True)
     on_echo = await asyncio.to_thread(echo.say_now, line)   # Echo speaks it in the Jarvis voice
     if not on_echo:
         speak_on_laptop(line)                                # Echo unreachable: the laptop says it, instantly
     seconds = speech_seconds(line) / (1.15 if on_echo else 1.0)   # the Echo talks 15% faster
+    if strip is None:
+        return None
     try:
         await talk_pulse(strip, seconds, ECHO_DELAY if on_echo else 0.3)
     except Exception as e:
         print("light error:", type(e).__name__, flush=True)
+        return None
+    return strip
 
 
 async def listen():
     SetLogLevel(-1)
     rec = KaldiRecognizer(Model(MODEL), RATE, json.dumps(PHRASES))
-    strip = await lights.connect()
+    strip = await get_strip()            # keeps listening even if the strip is not on this Wi-Fi
     blocks = asyncio.Queue()
     loop = asyncio.get_running_loop()
 
@@ -159,15 +173,11 @@ async def listen():
                 if is_wake(text):
                     while not blocks.empty():
                         blocks.get_nowait()
-                    try:
-                        await respond(strip)
-                    except Exception:
-                        strip = await lights.connect()
-                        await respond(strip)
+                    strip = await respond(strip)
 
 
 async def test():
-    await respond(await lights.connect())
+    await respond(None)
     await asyncio.sleep(1)
 
 
