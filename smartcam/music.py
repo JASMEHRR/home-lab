@@ -63,7 +63,7 @@ async def run(mic):
 
     hue_i, bright, last_send, beats = 0, 30, 0.0, 0
     sent_state = None
-    with sd.InputStream(device=mic, channels=1, samplerate=RATE, blocksize=BLOCK, callback=on_audio):
+    with sd.InputStream(device=mic if mic is not None else lights.laptop_mic(), channels=1, samplerate=RATE, blocksize=BLOCK, callback=on_audio):
         while True:
             samples = await blocks.get()
             now = time.time()

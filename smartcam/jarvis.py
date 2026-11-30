@@ -84,7 +84,7 @@ async def listen():
         loop.call_soon_threadsafe(blocks.put_nowait, bytes(data))
 
     print('Listening. Say "Jarvis, I\'m back". Ctrl+C to stop.', flush=True)
-    with sd.RawInputStream(samplerate=RATE, blocksize=4000, dtype="int16", channels=1, callback=on_audio):
+    with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=4000, dtype="int16", channels=1, callback=on_audio):
         while True:
             data = await blocks.get()
             if rec.AcceptWaveform(data):

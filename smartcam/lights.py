@@ -38,6 +38,15 @@ SCENES = {
 }
 
 
+def laptop_mic():
+    """Index of the laptop's built-in mic (never the EyeToy's), or None for the Windows default."""
+    import sounddevice as sd
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] > 0 and "Realtek" in d["name"] and "Array" in d["name"]:
+            return i
+    return None
+
+
 def read_env():
     env = {}
     if os.path.isfile(ENV_PATH):
