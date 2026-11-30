@@ -141,7 +141,7 @@ async def respond(strip):
     on_echo = await asyncio.to_thread(echo.say_now, line)   # Echo speaks it in the Jarvis voice
     if not on_echo:
         speak_on_laptop(line)                                # Echo unreachable: the laptop says it, instantly
-    seconds = speech_seconds(line) / (1.15 if on_echo else 1.0)   # the Echo talks 15% faster
+    seconds = speech_seconds(line)
     if strip is None:
         return None
     try:

@@ -21,7 +21,6 @@ API = "https://api-v2.voicemonkey.io/trigger"
 SAY_API = "https://api-v3.voicemonkey.io/announce"   # Voice Monkey v3
 JARVIS_SPEAKER = "jarvis-cj8nk"     # the JARVIS speaker in Voice Monkey (override with ECHO_SPEAKER in .env)
 JARVIS_VOICE = "Brian"               # British male Alexa voice
-JARVIS_RATE = "115%"                 # speaking speed; Alexa's default felt slow (override with ECHO_RATE)
 
 
 def say(text, on_fail=None):
@@ -33,7 +32,7 @@ def say(text, on_fail=None):
         return False
     url = SAY_API + "?" + urllib.parse.urlencode({
         "token": token, "device": env.get("ECHO_SPEAKER", JARVIS_SPEAKER),
-        "speech": f'<speak><prosody rate="{env.get("ECHO_RATE", JARVIS_RATE)}">{text}</prosody></speak>',
+        "speech": text,   # plain text: Voice Monkey v3 fails on SSML speed tags
         "voice": env.get("ECHO_VOICE", JARVIS_VOICE)})
 
     def send():
@@ -61,7 +60,7 @@ def say_now(text):
     try:
         r = niquests.get(SAY_API, timeout=6, params={
             "token": token, "device": env.get("ECHO_SPEAKER", JARVIS_SPEAKER),
-            "speech": f'<speak><prosody rate="{env.get("ECHO_RATE", JARVIS_RATE)}">{text}</prosody></speak>',
+            "speech": text,   # plain text: Voice Monkey v3 fails on SSML speed tags
             "voice": env.get("ECHO_VOICE", JARVIS_VOICE)})
         if r.status_code == 200:
             return True
