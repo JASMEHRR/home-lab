@@ -20,7 +20,7 @@ from lights import read_env
 API = "https://api-v2.voicemonkey.io/trigger"
 SAY_API = "https://api-v3.voicemonkey.io/announce"   # Voice Monkey v3
 JARVIS_SPEAKER = "jarvis-cj8nk"     # the JARVIS speaker in Voice Monkey (override with ECHO_SPEAKER in .env)
-JARVIS_VOICE = "Brian"               # British male Alexa voice
+JARVIS_VOICE = "Matthew"             # US male Alexa voice: quickest and most natural (picked 2026-11-30)
 
 
 def say(text, on_fail=None):
