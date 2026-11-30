@@ -136,7 +136,7 @@ def run(args):
                     if name:
                         people.append(name)
                 g = gesture_in(gest, frame)
-                scene, why = rules.update(now, people, g)
+                scene, why = rules.update(now, people, g, bool(faces) or g is not None)
                 if scene:
                     event, event_at = f"{why} -> {scene}", now
                     print(time.strftime("%H:%M:%S"), event, flush=True)

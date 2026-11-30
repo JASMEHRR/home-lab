@@ -12,6 +12,7 @@ GESTURE_SCENES = {
 HOLD_SECONDS = 0.6        # a gesture must be held this long, so passing hands do not trigger it
 COOLDOWN_SECONDS = 2.0    # after a gesture fires, ignore gestures for this long
 AWAY_SECONDS = 60.0       # someone known must be gone this long before "walking in" counts again
+EMPTY_SECONDS = 45.0      # no face or hand at all for this long = everyone left, lights off
 
 
 class Rules:
@@ -20,10 +21,24 @@ class Rules:
         self.gesture_since = 0.0
         self.last_fire = -1e9
         self.last_seen = {}          # name -> time last seen
+        self.last_anyone = None      # last time any face or hand was in view
+        self.occupied = False
 
-    def update(self, now, people, gesture):
+    def update(self, now, people, gesture, anyone=None):
         """people: names of known faces in view. gesture: MediaPipe gesture name or None.
+        anyone: True if any face (known or not) or hand is in view; defaults to people or gesture.
         Returns (scene or None, reason)."""
+        if anyone is None:
+            anyone = bool(people) or gesture is not None
+        if anyone:
+            self.last_anyone = now
+            self.occupied = True
+        elif self.occupied and now - self.last_anyone >= EMPTY_SECONDS:
+            self.occupied = False
+            self.gesture = None
+            self.last_seen.clear()       # coming back in, even soon after, counts as walking in
+            return "off", "everyone left"
+
         for name in people:
             was = self.last_seen.get(name)
             self.last_seen[name] = now
