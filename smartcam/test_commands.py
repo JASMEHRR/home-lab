@@ -43,3 +43,18 @@ def test_questions_go_to_the_model():
     assert parse("give me a study tip") is None
     assert parse("how does my day look") is None
     assert parse("tell me about the ocean") is None
+
+
+def test_back_and_leaving():
+    assert act("I am back, it is still connected to music mode.") == ("welcome", None)
+    assert act("I'm back") == ("welcome", None)
+    assert act("I'm going to a different room") == ("off", None)
+    assert act("good night") == ("off", None)
+    assert act("why is it still on music mode") is None
+
+
+def test_builtin_effects():
+    assert act("ocean mode") == ("mode", "ocean")
+    assert act("oceanic mode") == ("mode", "oceanic")
+    assert act("lights sunset") == ("mode", "sunset")
+    assert act("rainbow mode") == ("mode", "rainbow")

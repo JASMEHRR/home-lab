@@ -13,3 +13,6 @@
 - 2026-12-01 Speed: kept whisper "base" (0.8 s) over "tiny" (0.4 s) because far-away speech needs the accuracy. Undo: brain.WHISPER = "tiny".
 - 2026-12-01 Speed: when the question is said in the same breath as "Jarvis", no second silence wait (saves ~0.6-1 s).
 - 2026-12-01 Model: qwen3.5:4b is ~13 tokens/s whatever the context size (3.7 GB, half on CPU on the 4 GB GTX 1650); a 2B model would be faster but needs a download. Not done.
+- 2026-12-01 Lights now go through python-kasa (one connection): the strip's own built-in effects (Ocean, Aurora, Rainbow, Sunrise, Sunset, Raindrop, Lightning, Spring, Icicle) and its own smooth fades. "oceanic" = Ocean. Two connections at once knocked each other off, so music mode runs inside Jarvis too. Undo: git revert the effects.py rewrite.
+- 2026-12-01 "I'm back ..." at the start of a sentence is always the greeting (ends any mode); "going to another room", "heading out", "good night", "bye" turn the lights off. "music mode" is ignored when only talked about ("why is it still on music mode").
+- 2026-12-01 Tapo's own "react to music" listens through the phone's mic in the Tapo app; the strip has no mic and can't be told to do it from the laptop. Jarvis's music mode is the laptop-mic version.

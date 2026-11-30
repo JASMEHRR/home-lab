@@ -33,8 +33,16 @@ def parse(text):
     t = re.sub(r"\s+", " ", t)
     lightish = _has(t, "light", "lights", "lamp", "strip", "led", "leds", "room") or _has(t, "mode")
 
-    # music mode
-    if _has(t, "music mode", "music sync", "sync to music", "dance to", "party to the music"):
+    # coming back / leaving the room (checked first: "I'm back, it's still on music mode" is a greeting)
+    if re.match(r"^ (i m|i am|im) (back|home) ", t):
+        return Command("welcome", reply="")
+    if _has(t, "going to (a |another |the |a different )?(room|bed|sleep)", "heading out", "going out", "i m leaving",
+            "i am leaving", "leaving now", "good night", "goodnight", "i m off", "see you later", "bye jarvis", "goodbye"):
+        return Command("off", reply="Lights off. See you soon, sir.")
+
+    # music mode (not when just talking about it: "why is it still on music mode")
+    talking_about = _has(t, "still", "why", "connected", "stuck", "is it", "was")
+    if not talking_about and _has(t, "music mode", "music sync", "sync to music", "dance to", "party to the music"):
         if _has(t, "stop", "off", "end", "disable"):
             return Command("music_off", reply="Music mode off.")
         return Command("music_on", reply="Music mode on. Play something.")

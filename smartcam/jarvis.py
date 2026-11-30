@@ -271,6 +271,9 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
         asyncio.create_task(fx.welcome())
         return await speak(fx, random.choice(GREETINGS), effect=False)
     cmd = commands.parse(question)
+    if cmd and cmd.action == "welcome":
+        asyncio.create_task(fx.welcome())                     # also ends music mode or any other mode
+        return await speak(fx, random.choice(GREETINGS), effect=False)
     if cmd:
         reply = await run_command(fx, cmd)
         print(f"  command {cmd.action} {cmd.arg or ''} done in {time.time() - t0:.1f} s", flush=True)

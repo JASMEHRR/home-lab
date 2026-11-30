@@ -1,24 +1,33 @@
 """
-Light engine for the L900 strip: cool colours, smooth breathing, and looping modes.
-One animation runs at a time; starting anything new (a mode, a colour, off) stops the old one.
+Light engine for the L900 strip, through python-kasa (one connection for everything).
 
-Wi-Fi bulbs take about 8 commands a second, so animations step every 0.12 to 0.4 s along smooth
-curves rather than jumping, which is what made the old talking effect look flickery.
+- The strip's own built-in effects (the ones in the Tapo app): Ocean, Aurora, Rainbow, Sunrise, Sunset,
+  Raindrop, Lightning, Spring, Icicle. Started with one command; the strip animates them itself.
+- The strip's own smooth fades (transition in milliseconds), used for breathing and colour changes,
+  so nothing steps or flickers.
+- A few modes of our own (chill, night, focus, party, movie) and music mode fed from Jarvis's mic.
+Cool colours only. Starting anything new stops whatever was running.
 """
 import asyncio
 import math
 import random
+import time
 
 import lights
+from kasa import Credentials, Discover, Module
 
-# Cool palette (hue 0-360, saturation 0-100). No reds by design.
 COLOURS = {
     "ice": (190, 35), "cyan": (185, 90), "teal": (170, 85), "mint": (150, 60), "green": (130, 80),
     "sky": (200, 75), "blue": (220, 95), "indigo": (245, 90), "violet": (270, 80), "purple": (280, 85),
     "lavender": (265, 40), "magenta": (300, 75), "pink": (320, 55),
 }
 WHITES = {"white": 5000, "cool white": 6500, "daylight": 6500, "warm white": 2900, "warm": 2900}
-JARVIS = COLOURS["cyan"]                # Jarvis's own colour, like the Ascend / Glass Home orb
+JARVIS = COLOURS["cyan"]                 # Jarvis's own colour, like the Ascend / Glass Home orb
+
+# Spoken name -> the strip's built-in effect name (as in the Tapo app)
+BUILTIN = {"ocean": "Ocean", "oceanic": "Ocean", "aurora": "Aurora", "rainbow": "Rainbow", "sunrise": "Sunrise",
+           "sunset": "Sunset", "raindrop": "Raindrop", "rain": "Raindrop", "lightning": "Lightning",
+           "spring": "Spring", "icicle": "Icicle"}
 
 
 def _clamp(v, lo=1, hi=100):
@@ -27,49 +36,70 @@ def _clamp(v, lo=1, hi=100):
 
 class Effects:
     def __init__(self):
-        self.strip = None
+        self.dev = None
         self.task = None
         self.mode = "off"
         self.colour = JARVIS
         self.brightness = 80
         self.is_on = False
+        self.effect_on = False
+
+    @property
+    def strip(self):                       # kept for callers that check "is the strip reachable"
+        return self.dev
 
     # ------------------------------------------------------------ connection
-    async def ensure(self, timeout=3):
-        if self.strip is None:
-            try:
-                self.strip = await asyncio.wait_for(lights.connect(), timeout)
-            except Exception as e:
-                print("lights unavailable:", str(e)[:80], flush=True)
-                self.strip = None
-        return self.strip is not None
+    async def _connect(self):
+        env = lights.read_env()
+        creds = Credentials(env.get("TAPO_EMAIL", ""), env.get("TAPO_PASSWORD", ""))
+        ip = env.get("TAPO_IP")
+        if not ip:
+            await lights.connect()          # finds the strip and saves TAPO_IP
+            ip = lights.read_env().get("TAPO_IP")
+        dev = await Discover.discover_single(ip, credentials=creds)
+        await dev.update()
+        return dev
 
-    async def _send(self, hue=None, sat=None, bri=None, temp=None, on=True):
-        s = self.strip
-        if s is None:
+    async def ensure(self, timeout=4):
+        if self.dev is None:
+            try:
+                self.dev = await asyncio.wait_for(self._connect(), timeout)
+            except Exception as e:
+                print("lights unavailable:", (str(e) or type(e).__name__)[:80], flush=True)
+                self.dev = None
+        return self.dev is not None
+
+    def _drop(self, e):
+        print("light error:", (str(e) or type(e).__name__)[:80], flush=True)
+        self.dev = None
+
+    async def _effect_off(self):
+        if self.effect_on:
+            await self.dev.modules[Module.LightEffect].set_effect("Off")
+            self.effect_on = False
+
+    async def _send(self, hue=None, sat=None, bri=None, temp=None, on=True, fade=300):
+        if self.dev is None:
             return
         try:
+            light = self.dev.modules[Module.Light]
             if not on:
-                await s.off()
+                await self._effect_off()
+                await self.dev.turn_off(transition=fade)
                 return
-            req = s.set().on()
-            if bri is not None:
-                req = req.brightness(_clamp(bri))
+            await self._effect_off()
             if temp is not None:
-                req = req.color_temperature(int(temp))
+                await light.set_color_temp(int(temp), brightness=_clamp(bri or self.brightness), transition=fade)
             elif hue is not None:
-                req = req.hue_saturation(int(hue) % 360, _clamp(sat, 0, 100))
-            await req.send(s)
+                await light.set_hsv(int(hue) % 360, _clamp(sat, 0, 100), _clamp(bri or self.brightness),
+                                    transition=fade)
+            elif bri is not None:
+                await light.set_brightness(_clamp(bri), transition=fade)
         except Exception as e:
-            print("light error:", type(e).__name__, flush=True)
-            self.strip = None
+            self._drop(e)
 
-    async def _bri(self, level):
-        try:
-            await self.strip.set_brightness(_clamp(level))
-        except Exception as e:
-            print("light error:", type(e).__name__, flush=True)
-            self.strip = None
+    async def _bri(self, level, fade=300):
+        await self._send(bri=level, fade=fade)
 
     # ------------------------------------------------------------ animation control
     def _stop(self):
@@ -87,60 +117,65 @@ class Effects:
         if not await self.ensure():
             return False
         self._stop()
-        await self._send(on=False)
+        await self._send(on=False, fade=1200)          # the strip's own soft fade out
         self.is_on, self.mode = False, "off"
-        return True
+        return self.dev is not None
 
     async def on(self):
         if not await self.ensure():
             return False
         self._stop()
-        await self._send(*self.colour, bri=self.brightness)
+        await self._send(*self.colour, bri=self.brightness, fade=1200)
         self.is_on, self.mode = True, "on"
-        return True
+        return self.dev is not None
 
     async def colour_named(self, name):
         if not await self.ensure():
             return False
         self._stop()
         if name in WHITES:
-            await self._send(temp=WHITES[name], bri=self.brightness)
+            await self._send(temp=WHITES[name], bri=self.brightness, fade=800)
         else:
             self.colour = COLOURS[name]
-            await self._send(*self.colour, bri=self.brightness)
+            await self._send(*self.colour, bri=self.brightness, fade=800)
         self.is_on, self.mode = True, name
-        return True
+        return self.dev is not None
 
     async def set_brightness(self, level):
         if not await self.ensure():
             return False
         self.brightness = _clamp(level, 5, 100)
-        if self.task is None:                       # modes keep their own brightness curve
-            await self._send(*self.colour, bri=self.brightness)
+        if self.effect_on:                              # built-in effects keep running, just dimmer/brighter
+            try:
+                await self.dev.modules[Module.Light].set_brightness(self.brightness)
+            except Exception as e:
+                self._drop(e)
+        elif self.task is None:
+            await self._send(*self.colour, bri=self.brightness, fade=600)
         self.is_on = True
-        return True
+        return self.dev is not None
 
     # ------------------------------------------------------------ Jarvis effects
     async def breathe(self, seconds, colour=JARVIS, low=25, high=100, period=1.6):
-        """Smooth sine breathing, like the strip's own on/off fade, then settles at high."""
-        await self._send(*colour, bri=low)
-        loop = asyncio.get_running_loop()
-        start = loop.time()
-        while loop.time() - start < seconds:
-            t = loop.time() - start
-            level = low + (high - low) * (0.5 - 0.5 * math.cos(2 * math.pi * t / period))
-            await self._bri(level)
-            await asyncio.sleep(0.13)
-        await self._bri(high)
+        """Smooth breathing using the strip's own fades: two commands per breath, the strip glides between."""
+        half = period / 2
+        await self._send(*colour, bri=low, fade=200)
+        end = time.time() + seconds
+        up = True
+        while time.time() < end:
+            await self._bri(high if up else low, fade=int(half * 1000))
+            up = not up
+            await asyncio.sleep(half)
+        await self._bri(high, fade=400)
 
     async def talk(self, seconds, wait=0.0):
         """While Jarvis speaks: slow cyan breathing for the length of the reply, then back to what was on before."""
         if not await self.ensure():
             return
-        before = (self.mode, self.colour, self.brightness, self.is_on)
+        before = self.snapshot()
 
         async def go():
-            await self._send(*JARVIS, bri=30)
+            await self._send(*JARVIS, bri=30, fade=300)
             await asyncio.sleep(wait)
             await self.breathe(seconds, JARVIS, low=35, high=100, period=1.4)
         try:
@@ -149,6 +184,9 @@ class Effects:
             return                                  # a command took over the strip mid-reply
         await self.restore(before)
 
+    def snapshot(self):
+        return (self.mode, self.colour, self.brightness, self.is_on)
+
     async def restore(self, before):
         mode, colour, bri, was_on = before
         self.colour, self.brightness = colour, bri
@@ -156,37 +194,55 @@ class Effects:
             await self.off()
         elif mode in MODES:
             await self.mode_named(mode)
-        elif mode in WHITES:
+        elif mode in WHITES or mode in COLOURS:
             await self.colour_named(mode)
+        elif mode == "music":
+            await self.music_on()
         else:
-            await self._send(*colour, bri=bri)
+            await self._send(*colour, bri=bri, fade=600)
             self.mode, self.is_on = mode, True
 
     async def thinking(self):
-        """While the model thinks: a slow, low violet glow (like the orb's thinking colour)."""
+        """While the model thinks: a slow, low violet breathing (like the orb's thinking colour)."""
         if not await self.ensure(timeout=2):
             return
 
         async def go():
-            await self._send(*COLOURS["violet"], bri=15)
-            loop = asyncio.get_running_loop()
-            start = loop.time()
+            await self._send(*COLOURS["violet"], bri=15, fade=400)
+            up = True
             while True:
-                t = loop.time() - start
-                await self._bri(15 + 25 * (0.5 - 0.5 * math.cos(2 * math.pi * t / 1.8)))
-                await asyncio.sleep(0.15)
+                await self._bri(40 if up else 15, fade=900)
+                up = not up
+                await asyncio.sleep(0.9)
         self._run(go())
 
     async def welcome(self):
-        """Walking in: the strip's own fade out and back in, now in Jarvis cyan."""
+        """Walking in / "I'm back": a soft fade out and back up in Jarvis cyan. Ends any mode, music included."""
         if not await self.ensure():
             return False
         self._stop()
-        await self._send(on=False)
-        await asyncio.sleep(1.2)
-        await self._send(*JARVIS, bri=100)
+        await self._send(on=False, fade=600)
+        await asyncio.sleep(0.8)
+        await self._send(*JARVIS, bri=100, fade=1500)
         self.is_on, self.mode, self.colour = True, "on", JARVIS
-        return True
+        return self.dev is not None
+
+    # ------------------------------------------------------------ modes
+    async def mode_named(self, name):
+        if not await self.ensure():
+            return False
+        self._stop()
+        if name in BUILTIN:
+            try:
+                await self.dev.modules[Module.LightEffect].set_effect(BUILTIN[name])
+                self.effect_on = True
+            except Exception as e:
+                self._drop(e)
+                return False
+        else:
+            self._run(MODES[name](self))
+        self.is_on, self.mode = True, name
+        return self.dev is not None
 
     # ------------------------------------------------------------ music mode (fed by jarvis.py's mic)
     async def music_on(self):
@@ -194,6 +250,7 @@ class Effects:
             return False
         import music
         self._stop()
+        await self._effect_off()
         self.beats = music.BeatFinder(rate=16000, block=512)
         self.beat_hue, self.beat_bri, self.beat_sent, self.beat_busy = 0, 30, None, False
         self.is_on, self.mode = True, "music"
@@ -212,60 +269,34 @@ class Effects:
         else:
             self.beat_bri = max(15, self.beat_bri - 12)          # smooth fall between beats
         state = (music.HUES[self.beat_hue], max(10, int(self.beat_bri * (0.4 + 0.6 * loud))) // 5 * 5)
-        if state != self.beat_sent and not self.beat_busy and self.strip is not None:
+        if state != self.beat_sent and not self.beat_busy and self.dev is not None:
             self.beat_busy, self.beat_sent = True, state
 
             async def send():
                 try:
-                    await self._send(state[0], 95, bri=state[1])
+                    await self._send(state[0], 95, bri=state[1], fade=0 if beat_seen else 150)
                 finally:
                     self.beat_busy = False
             asyncio.create_task(send())
 
-    # ------------------------------------------------------------ looping modes
-    async def mode_named(self, name):
-        if not await self.ensure():
-            return False
-        self._run(MODES[name](self))
-        self.is_on, self.mode = True, name
-        return True
-
-
-async def _drift(fx, hues, sat, bri_lo, bri_hi, seconds_per_colour, step=0.4):
-    """Slowly glides between hues with a gentle brightness swell. Runs until cancelled."""
-    loop = asyncio.get_running_loop()
-    start = loop.time()
-    while True:
-        t = (loop.time() - start) / seconds_per_colour
-        i, f = int(t) % len(hues), t - int(t)
-        a, b = hues[i], hues[(i + 1) % len(hues)]
-        d = ((b - a + 540) % 360) - 180                    # shortest way round the colour wheel
-        f = 0.5 - 0.5 * math.cos(math.pi * f)              # ease in and out
-        swell = 0.5 - 0.5 * math.cos(2 * math.pi * (loop.time() - start) / (seconds_per_colour * 1.7))
-        await fx._send(a + d * f, sat, bri=bri_lo + (bri_hi - bri_lo) * swell)
-        await asyncio.sleep(step)
-
-
-async def mode_ocean(fx):
-    await _drift(fx, [185, 200, 220, 195], 85, 45, 90, 6)
-
-
-async def mode_aurora(fx):
-    await _drift(fx, [150, 175, 270, 300, 200], 80, 40, 95, 5)
-
 
 async def mode_chill(fx):
-    await _drift(fx, [220, 245, 260], 70, 15, 35, 9, step=0.6)
+    hues = [220, 245, 260]
+    i = 0
+    while True:                                   # slow glide between deep blues, the strip does the fading
+        await fx._send(hues[i % 3], 70, bri=random.choice([18, 25, 32]), fade=6000)
+        i += 1
+        await asyncio.sleep(7)
 
 
 async def mode_night(fx):
-    await fx._send(245, 85, bri=4)                         # deep indigo night light
+    await fx._send(245, 85, bri=4, fade=1500)     # deep indigo night light
     while True:
         await asyncio.sleep(3600)
 
 
 async def mode_focus(fx):
-    await fx._send(temp=6500, bri=100)
+    await fx._send(temp=6500, bri=100, fade=1000)
     while True:
         await asyncio.sleep(3600)
 
@@ -273,16 +304,16 @@ async def mode_focus(fx):
 async def mode_party(fx):
     hues = [185, 280, 320, 220, 150, 300]
     while True:
-        h = random.choice(hues)
-        await fx._send(h, 95, bri=random.choice([60, 80, 100]))
+        await fx._send(random.choice(hues), 95, bri=random.choice([60, 80, 100]), fade=150)
         await asyncio.sleep(random.uniform(0.35, 0.6))
 
 
 async def mode_movie(fx):
-    await fx._send(240, 80, bri=8)
+    await fx._send(240, 80, bri=8, fade=1500)
     while True:
         await asyncio.sleep(3600)
 
 
-MODES = {"ocean": mode_ocean, "aurora": mode_aurora, "chill": mode_chill, "night": mode_night,
-         "focus": mode_focus, "party": mode_party, "movie": mode_movie, "study": mode_focus}
+MODES = {"chill": mode_chill, "night": mode_night, "focus": mode_focus, "party": mode_party,
+         "movie": mode_movie, "study": mode_focus}
+MODES.update({name: None for name in BUILTIN})    # built-in effects: started by mode_named, no loop needed
