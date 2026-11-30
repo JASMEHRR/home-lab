@@ -138,11 +138,13 @@ def speak_on_laptop(line):
     p.stdin.close()
 
 
-MUSIC = None                           # music mode runs as its own process (music.py)
+MUSIC = None
+START_MODE = ""
+CURRENT_FX = None                      # set by listen(); lets music_running() see the strip's mode
 
 
 def music_running():
-    return MUSIC is not None and MUSIC.poll() is None
+    return CURRENT_FX is not None and CURRENT_FX.mode == "music"
 
 
 def stop_music():
@@ -158,13 +160,12 @@ async def run_command(fx, cmd):
     if cmd.action == "time":
         return cmd.reply
     if cmd.action == "music_off":
-        stop_music()
-        return cmd.reply
-    stop_music()                                    # any light command takes the strip back from music mode
+        ok = await fx.on()
+        return cmd.reply if ok else "I can't reach the lights from this network, sir."
     if cmd.action == "music_on":
-        fx._stop()
-        MUSIC = subprocess.Popen([sys.executable, os.path.join(HERE, "music.py")], creationflags=0x08000000)
-        return cmd.reply
+        # Runs inside Jarvis on his own strip connection and mic: a second program would knock him off the strip.
+        ok = await fx.music_on()
+        return cmd.reply if ok else "I can't reach the lights from this network, sir."
     ok = False
     if cmd.action == "off":
         ok = await fx.off()
@@ -303,8 +304,13 @@ async def listen():
         rec.SetEndpointerDelays(5.0, 0.45, 15.0)    # end a phrase after 0.45 s of quiet instead of the default
     except AttributeError:
         pass
-    fx = effects.Effects()
+    global CURRENT_FX
+    fx = CURRENT_FX = effects.Effects()
     await fx.ensure(timeout=4)           # keeps listening even if the strip is not on this Wi-Fi
+    if START_MODE == "music":
+        await fx.music_on()
+    elif START_MODE in effects.MODES:
+        await fx.mode_named(START_MODE)
     face.start()
     await asyncio.to_thread(echo.warm_up)
 
@@ -328,6 +334,9 @@ async def listen():
             level = rms(data)
             if level < noise * 2:
                 noise = noise * 0.98 + level * 0.02          # slowly tracks the room's background noise
+            if fx.mode == "music":
+                import numpy as np
+                fx.music_feed(time.time(), np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768)
             phrase += data
             phrase = phrase[-RATE * 2 * 10:]               # keep the last 10 s of the current phrase
             if not rec.AcceptWaveform(agc(data, noise)):
@@ -355,8 +364,10 @@ async def test():
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--test", action="store_true")
+    p.add_argument("--mode", default="", help="light mode to start in, e.g. music or ocean")
     p.add_argument("--record", action="store_true", help="record the greetings in Ascend's voice")
     a = p.parse_args()
+    START_MODE = a.mode
     if a.record:
         record_clips()
         sys.exit()

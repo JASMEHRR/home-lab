@@ -188,6 +188,40 @@ class Effects:
         self.is_on, self.mode, self.colour = True, "on", JARVIS
         return True
 
+    # ------------------------------------------------------------ music mode (fed by jarvis.py's mic)
+    async def music_on(self):
+        if not await self.ensure():
+            return False
+        import music
+        self._stop()
+        self.beats = music.BeatFinder(rate=16000, block=512)
+        self.beat_hue, self.beat_bri, self.beat_sent, self.beat_busy = 0, 30, None, False
+        self.is_on, self.mode = True, "music"
+        return True
+
+    def music_feed(self, now, samples):
+        """samples: float32 mono 16 kHz, about 0.1 s. Called from the listening loop for every mic block."""
+        import music
+        beat_seen, loud = False, 0.0
+        for i in range(0, len(samples) - 511, 512):
+            b, loud = self.beats.feed(now, samples[i:i + 512])
+            beat_seen = beat_seen or b
+        if beat_seen:
+            self.beat_hue = (self.beat_hue + 1) % len(music.HUES)
+            self.beat_bri = 100
+        else:
+            self.beat_bri = max(15, self.beat_bri - 12)          # smooth fall between beats
+        state = (music.HUES[self.beat_hue], max(10, int(self.beat_bri * (0.4 + 0.6 * loud))) // 5 * 5)
+        if state != self.beat_sent and not self.beat_busy and self.strip is not None:
+            self.beat_busy, self.beat_sent = True, state
+
+            async def send():
+                try:
+                    await self._send(state[0], 95, bri=state[1])
+                finally:
+                    self.beat_busy = False
+            asyncio.create_task(send())
+
     # ------------------------------------------------------------ looping modes
     async def mode_named(self, name):
         if not await self.ensure():

@@ -23,7 +23,7 @@ import sounddevice as sd             # noqa: E402
 
 RATE = 22050
 BLOCK = 512                          # about 23 ms of sound per reading
-HUES = [0, 30, 280, 200, 320, 120, 50, 240]
+HUES = [185, 280, 220, 320, 160, 245, 200, 300]   # cool colours only
 SEND_GAP = 0.12                      # never send faster than this
 BEAT_GAP = 0.28                      # two beats at least this far apart (up to ~210 bpm)
 
@@ -31,14 +31,15 @@ BEAT_GAP = 0.28                      # two beats at least this far apart (up to 
 class BeatFinder:
     """Spots beats from bass energy jumps. Pure maths, no audio device, so it can be tested."""
 
-    def __init__(self):
-        self.history = collections.deque(maxlen=43)     # about 1 s of bass energy
+    def __init__(self, rate=RATE, block=BLOCK):
+        self.rate = rate
+        self.history = collections.deque(maxlen=max(10, int(rate / block)))   # about 1 s of bass energy
         self.last_beat = -1.0
         self.loud = 1e-6
 
     def feed(self, now, samples):
         spectrum = np.abs(np.fft.rfft(samples * np.hanning(len(samples))))
-        freqs = np.fft.rfftfreq(len(samples), 1 / RATE)
+        freqs = np.fft.rfftfreq(len(samples), 1 / self.rate)
         bass = float(np.sum(spectrum[(freqs > 40) & (freqs < 180)] ** 2))
         level = float(np.sqrt(np.mean(samples ** 2)))
         self.loud = max(level, self.loud * 0.999)
