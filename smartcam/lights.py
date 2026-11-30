@@ -26,7 +26,7 @@ ENV_PATH = os.path.join(HERE, ".env")
 
 # name: (hue 0-360, saturation 0-100, brightness 1-100); None = turn off
 SCENES = {
-    "welcome": (0, 100, 100),     # red, when I walk in
+    "welcome": ("breathe", 0, 100),  # red, fades up and down twice then stays on, when I walk in
     "focus": "white",             # open palm: bright cool white
     "warm": "warm",               # thumbs up: cosy warm white
     "party": (280, 100, 100),     # peace sign: purple
@@ -96,7 +96,20 @@ async def connect():
     return await client.l900(ip)
 
 
-async def apply(strip, scene):
+BREATHE_LEVELS = [5, 25, 50, 75, 100, 75, 50, 25]   # one breath, about 2.5 s
+BREATHS = 2
+
+
+async def breathe(strip, hue, sat, stop=lambda: False):
+    await strip.set().on().brightness(5).hue_saturation(hue, sat).send(strip)
+    for level in BREATHE_LEVELS[1:] + BREATHE_LEVELS * (BREATHS - 1) + [100]:
+        if stop():                      # a newer scene was asked for: let it take over
+            return
+        await strip.set_brightness(level)
+        await asyncio.sleep(0.25)
+
+
+async def apply(strip, scene, stop=lambda: False):
     spec = SCENES[scene]
     if spec is None:
         await strip.off()
@@ -107,6 +120,8 @@ async def apply(strip, scene):
         await strip.set().on().brightness(70).color_temperature(2700).send(strip)
     elif spec == "dim":
         await strip.set().on().brightness(5).color_temperature(2500).send(strip)
+    elif spec[0] == "breathe":
+        await breathe(strip, spec[1], spec[2], stop)
     else:
         hue, sat, bri = spec
         await strip.set().on().brightness(bri).hue_saturation(hue, sat).send(strip)
@@ -122,7 +137,7 @@ class Lights(threading.Thread):
         self.current = None
 
     def show(self, scene):
-        if scene != self.current:
+        if scene != self.current or scene == "welcome":
             self.current = scene
             self.q.put(scene)
 
@@ -139,7 +154,7 @@ class Lights(threading.Thread):
                 try:
                     if strip is None:
                         strip = await connect()
-                    await apply(strip, scene)
+                    await apply(strip, scene, lambda: not self.q.empty())
                     self.status = f"lights: {scene}"
                     break
                 except Exception as e:
@@ -152,7 +167,7 @@ if __name__ == "__main__":
     async def test():
         strip = await connect()
         print("Found strip at", read_env().get("TAPO_IP"))
-        for s in ("welcome", "party", "focus"):
+        for s in sys.argv[1:] or ("welcome", "party", "focus"):
             print("scene", s)
             await apply(strip, s)
             await asyncio.sleep(1.5)
