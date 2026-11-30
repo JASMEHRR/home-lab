@@ -10,3 +10,6 @@
 - 2026-12-01 Talking effect: smooth sine breathe (cyan, 35-100%, 1.4 s period) instead of random flicker, then the strip returns to the previous mode.
 - 2026-12-01 Far field: software auto gain (up to 8x) before the wake word and before transcription; wake confidence 0.85 -> 0.80. Undo: MAX_GAIN / WAKE_CONFIDENCE in jarvis.py.
 - 2026-12-01 Echo: retries up to 4 times at once because college Wi-Fi cuts about half of new connections to Voice Monkey instantly.
+- 2026-12-01 Speed: kept whisper "base" (0.8 s) over "tiny" (0.4 s) because far-away speech needs the accuracy. Undo: brain.WHISPER = "tiny".
+- 2026-12-01 Speed: when the question is said in the same breath as "Jarvis", no second silence wait (saves ~0.6-1 s).
+- 2026-12-01 Model: qwen3.5:4b is ~13 tokens/s whatever the context size (3.7 GB, half on CPU on the 4 GB GTX 1650); a 2B model would be faster but needs a download. Not done.

@@ -18,12 +18,12 @@ Finish line:
 2. done: light engine. Cool palette, smooth breathe for talking/thinking, new modes (ocean, aurora, focus, chill,
    night, party), no red.
 3. done, unverified by voice at distance: far field. Automatic gain on mic audio before wake word and transcription; tuned confidence.
-4. todo: latency. Command path skips the model; measure and trim each step; keep models warm.
+4. done: latency. Command path skips the model; measure and trim each step; keep models warm.
 5. todo: face. smartcam/face/ page with Glass Home's orb.js, live state over a local event stream, full screen.
 6. todo: launcher, README, report.
 
 ## Now
-Stage 4 (latency): measure each step live, then stage 5 face page.
+Stage 5: smartcam/face/index.html with Glass Home orb.js, live via /events.
 
 ## Blocked
 - Strip control only works on college Wi-Fi (strip lives there). On other networks the light commands run but can't

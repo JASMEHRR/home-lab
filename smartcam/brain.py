@@ -66,15 +66,15 @@ def load_whisper():
     global _whisper
     if _whisper is None:
         from faster_whisper import WhisperModel
-        _whisper = WhisperModel(WHISPER, device="cpu", compute_type="int8")
+        _whisper = WhisperModel(WHISPER, device="cpu", compute_type="int8", cpu_threads=4)
     return _whisper
 
 
 def transcribe(pcm16):
     """pcm16: raw 16 kHz mono int16 bytes. Returns the text."""
     audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768
-    segments, _ = load_whisper().transcribe(audio, language="en", beam_size=1, vad_filter=True,
-                                            initial_prompt="Jarvis,")
+    segments, _ = load_whisper().transcribe(audio, language="en", beam_size=1, vad_filter=False,
+                                            without_timestamps=True, initial_prompt="Jarvis,")
     return " ".join(s.text.strip() for s in segments).strip()
 
 

@@ -238,13 +238,22 @@ def rms(chunk):
     return float(np.sqrt(np.mean(a * a))) if len(a) else 0.0
 
 
-async def handle(fx, phrase_audio, blocks, noise):
-    """Records the rest of the question, transcribes it, then runs a command or asks the model.
-    Returns seconds the Echo will be busy."""
+def said_more_after_wake(result):
+    """True if the wake-word phrase already had words after "jarvis" (question said in one breath)."""
+    words = [w.get("word") for w in result.get("result", [])]
+    if "jarvis" not in words:
+        return False
+    rest = [w for w in words[len(words) - words[::-1].index("jarvis"):] if w != "[unk]"]
+    return len(rest) >= 2
+
+
+async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
+    """Records the rest of the question (unless it was all said in one breath), transcribes it,
+    then runs a command or asks the model. Returns seconds the Echo will be busy."""
     t0 = time.time()
     face.state("listening")
     audio, quiet, start = bytearray(phrase_audio), 0.0, time.time()
-    while time.time() - start < QUESTION_MAX:
+    while not one_breath and time.time() - start < QUESTION_MAX:
         try:
             chunk = await asyncio.wait_for(blocks.get(), 1)
         except asyncio.TimeoutError:
@@ -290,6 +299,10 @@ async def listen():
     await asyncio.to_thread(brain.start_ollama)
     rec = KaldiRecognizer(Model(MODEL), RATE, json.dumps(PHRASES))
     rec.SetWords(True)                   # per-word confidence, so loose matches are ignored
+    try:
+        rec.SetEndpointerDelays(5.0, 0.45, 15.0)    # end a phrase after 0.45 s of quiet instead of the default
+    except AttributeError:
+        pass
     fx = effects.Effects()
     await fx.ensure(timeout=4)           # keeps listening even if the strip is not on this Wi-Fi
     face.start()
@@ -326,7 +339,7 @@ async def listen():
                 print("  hearing:", text, flush=True)
             if is_wake(result) and time.time() > busy_until:
                 print("heard:", text, flush=True)
-                busy = await handle(fx, said, blocks, noise)
+                busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
                 busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
                 while not blocks.empty():
                     blocks.get_nowait()
