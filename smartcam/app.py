@@ -30,6 +30,7 @@ MODELS = os.path.join(ROOT, "posture", "models")
 FACES = os.path.join(HERE, "faces")
 MATCH = 0.40                     # SFace cosine score needed to call it a match (OpenCV suggests 0.363)
 WINDOW = "Smart Camera"
+GESTURE_SCORE = 0.45            # how sure the hand model must be (the EyeToy picture is soft)
 
 
 def load_models():
@@ -38,7 +39,7 @@ def load_models():
     v = mp.tasks.vision
     gest = v.GestureRecognizer.create_from_options(v.GestureRecognizerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path=os.path.join(MODELS, "gesture_recognizer.task")),
-        running_mode=v.RunningMode.IMAGE, num_hands=1, min_hand_detection_confidence=0.6))
+        running_mode=v.RunningMode.IMAGE, num_hands=1, min_hand_detection_confidence=0.4, min_hand_presence_confidence=0.4))
     return det, rec, gest
 
 
@@ -71,9 +72,16 @@ def who(emb, known):
     return best
 
 
+_last_raw = [None]
+
+
 def gesture_in(gest, frame):
     res = gest.recognize(mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
-    if res.gestures and res.gestures[0][0].score > 0.6:
+    raw = f"{res.gestures[0][0].category_name} {res.gestures[0][0].score:.2f}" if res.gestures else "no hand"
+    if raw.split()[0] != (_last_raw[0] or "").split(" ")[0]:
+        print(time.strftime("%H:%M:%S"), "hand seen:", raw, flush=True)
+    _last_raw[0] = raw
+    if res.gestures and res.gestures[0][0].score > GESTURE_SCORE:
         g = res.gestures[0][0].category_name
         return None if g == "None" else g
     return None
