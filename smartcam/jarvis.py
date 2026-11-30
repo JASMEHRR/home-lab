@@ -28,9 +28,9 @@ MODEL = os.path.join(HERE, "models", "vosk-model-small-en-us-0.15")
 RATE = 16000
 # Only these phrases are listened for, which makes recognition far more reliable than open dictation.
 PHRASES = ["jarvis i'm back", "jarvis i am back", "jarvis", "[unk]"]
-TALK_HUE = 190                       # cyan
+TALK_HUE = 0                         # red, same as walking in
 TALK_SECONDS = 4.5
-ECHO_DELAY = 2.5                     # the Echo starts speaking about this long after the request (Amazon's delay)
+ECHO_DELAY = 2.0                     # the Echo starts speaking about this long after the request (Amazon's delay)
 GREETINGS = [
     "Welcome back, sir. Lights are on.",
     "Good to have you back, sir. All systems are online.",
@@ -43,16 +43,24 @@ def is_wake(text):
     return "jarvis" in words and "back" in words
 
 
-async def talk_pulse(strip, wait=0.0):
-    """Dim cyan while Jarvis "thinks", then irregular quick pulses like a voice, then a steady glow."""
+async def talk_pulse(strip, seconds, wait=0.0):
+    """Dim while Jarvis "thinks", then quick uneven flicker for as long as he speaks, then steady red."""
     loop = asyncio.get_running_loop()
-    await strip.set().on().brightness(10).hue_saturation(TALK_HUE, 90).send(strip)
+    await strip.set().on().brightness(10).hue_saturation(TALK_HUE, 100).send(strip)
     await asyncio.sleep(wait)
-    end = loop.time() + TALK_SECONDS
+    end = loop.time() + seconds
     while loop.time() < end:
         await strip.set_brightness(random.choice([15, 35, 60, 85, 100]))
         await asyncio.sleep(random.uniform(0.12, 0.22))
-    await strip.set_brightness(70)
+    await strip.set_brightness(100)
+
+
+def speech_seconds(line):
+    """How long the line takes to say: from the recorded clip if there is one, else ~14 characters a second."""
+    path = clip_path(line)
+    if os.path.isfile(path):
+        return os.path.getsize(path) * 8 / 64000          # clips are 64 kbps mp3
+    return len(line) / 14
 
 
 VOICE_DIR = os.path.join(HERE, "voice")
@@ -120,11 +128,12 @@ def speak_on_laptop(line):
 async def respond(strip):
     line = random.choice(GREETINGS)
     print("Jarvis:", line, flush=True)
-    speak_on_laptop(line)              # instant, in Ascend's voice once the clips are recorded
-    on_echo = False
+    on_echo = await asyncio.to_thread(echo.say_now, line)   # Echo speaks it in the Jarvis voice
+    if not on_echo:
+        speak_on_laptop(line)                                # Echo unreachable: the laptop says it, instantly
+    seconds = speech_seconds(line) / (1.15 if on_echo else 1.0)   # the Echo talks 15% faster
     try:
-        await asyncio.sleep(ECHO_DELAY - 1.5 if on_echo else 0)   # walk-in fade takes ~1.5 s to come back on
-        await lights.apply(strip, "welcome")                      # same fade as walking in
+        await talk_pulse(strip, seconds, ECHO_DELAY if on_echo else 0.3)
     except Exception as e:
         print("light error:", type(e).__name__, flush=True)
 

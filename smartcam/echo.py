@@ -49,6 +49,28 @@ def say(text, on_fail=None):
     return True
 
 
+def say_now(text):
+    """Asks the Echo to speak text in the Jarvis voice and waits for Voice Monkey's answer.
+    Uses niquests because some networks (college Wi-Fi) cut plain Python connections to Voice Monkey.
+    Returns True if Voice Monkey accepted it."""
+    env = read_env()
+    token = env.get("VOICEMONKEY_TOKEN")
+    if not token:
+        return False
+    import niquests
+    try:
+        r = niquests.get(SAY_API, timeout=6, params={
+            "token": token, "device": env.get("ECHO_SPEAKER", JARVIS_SPEAKER),
+            "text": f'<speak><prosody rate="{env.get("ECHO_RATE", JARVIS_RATE)}">{text}</prosody></speak>',
+            "voice": env.get("ECHO_VOICE", JARVIS_VOICE)})
+        if r.status_code == 200:
+            return True
+        print(time.strftime("%H:%M:%S"), f"echo refused: {r.status_code} {r.text[:120]}", flush=True)
+    except Exception as e:
+        print(time.strftime("%H:%M:%S"), f"echo error: {type(e).__name__}", flush=True)
+    return False
+
+
 def trigger_url(env, scene):
     token, device = env.get("VOICEMONKEY_TOKEN"), env.get("ECHO_" + scene.upper())
     if not token or not device:
