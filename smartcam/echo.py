@@ -58,6 +58,22 @@ def say(text, on_fail=None):
     return True
 
 
+_http = None
+
+
+def warm_up():
+    """Opens the Voice Monkey connection ahead of time (the first one takes ~2 s, later ones ~0.25 s).
+    Call it at start and every minute or so."""
+    global _http
+    import niquests
+    if _http is None:
+        _http = niquests.Session()
+    try:
+        _http.get("https://api-v3.voicemonkey.io/", timeout=10)
+    except Exception:
+        _http = None
+
+
 def say_now(text):
     """Asks the Echo to speak text in the Jarvis voice and waits for Voice Monkey's answer.
     Uses niquests because some networks (college Wi-Fi) cut plain Python connections to Voice Monkey.
@@ -66,9 +82,12 @@ def say_now(text):
     token = env.get("VOICEMONKEY_TOKEN")
     if not token:
         return False
+    global _http
     import niquests
+    if _http is None:
+        _http = niquests.Session()           # reused, so later requests skip the connection setup
     try:
-        r = niquests.get(SAY_API, timeout=6, params={
+        r = _http.get(SAY_API, timeout=6, params={
             "token": token, "device": env.get("ECHO_SPEAKER", JARVIS_SPEAKER),
             "speech": speech_text(text, env),
             "voice": env.get("ECHO_VOICE", JARVIS_VOICE)})

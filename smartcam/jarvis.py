@@ -30,7 +30,7 @@ RATE = 16000
 PHRASES = ["jarvis i'm back", "jarvis i am back", "jarvis", "[unk]"]
 TALK_HUE = 0                         # red, same as walking in
 TALK_SECONDS = 4.5
-ECHO_DELAY = float(lights.read_env().get("ECHO_DELAY", 2.0))   # seconds until the Echo starts talking (tune in .env)
+ECHO_DELAY = float(lights.read_env().get("ECHO_DELAY", 0.8))   # Echo starts talking this long after Voice Monkey confirms (tune in .env)
 GREETINGS = [
     "Welcome back, sir. Lights are on.",
     "Good to have you back, sir. All systems are online.",
@@ -134,18 +134,27 @@ async def get_strip():
 
 
 async def respond(strip):
-    if strip is None:
-        strip = await get_strip()
+    """Echo request goes out first; the strip is found in parallel, so a missing strip never delays the voice."""
+    import time
+    t0 = time.time()
     line = random.choice(GREETINGS)
-    print("Jarvis:", line, flush=True)
-    on_echo = await asyncio.to_thread(echo.say_now, line)   # Echo speaks it in the Jarvis voice
+    echo_job = asyncio.create_task(asyncio.to_thread(echo.say_now, line))   # Echo speaks it in the Jarvis voice
+    if strip is None:
+        try:
+            strip = await asyncio.wait_for(get_strip(), 3)
+        except asyncio.TimeoutError:
+            print("lights unavailable: not found within 3 s", flush=True)
+    on_echo = await echo_job
+    sent = time.time() - t0
+    print(f"Jarvis: {line}  (echo {'sent' if on_echo else 'failed'} in {sent:.1f} s)", flush=True)
     if not on_echo:
         speak_on_laptop(line)                                # Echo unreachable: the laptop says it, instantly
     seconds = echo.speak_seconds(line) if on_echo else speech_seconds(line)
     if strip is None:
         return None
     try:
-        await talk_pulse(strip, seconds, ECHO_DELAY if on_echo else 0.3)
+        wait = ECHO_DELAY if on_echo else 0.3
+        await talk_pulse(strip, seconds, wait)
     except Exception as e:
         print("light error:", type(e).__name__, flush=True)
         return None
@@ -156,6 +165,13 @@ async def listen():
     SetLogLevel(-1)
     rec = KaldiRecognizer(Model(MODEL), RATE, json.dumps(PHRASES))
     strip = await get_strip()            # keeps listening even if the strip is not on this Wi-Fi
+    await asyncio.to_thread(echo.warm_up)
+
+    async def keep_warm():
+        while True:
+            await asyncio.sleep(45)
+            await asyncio.to_thread(echo.warm_up)
+    asyncio.create_task(keep_warm())
     blocks = asyncio.Queue()
     loop = asyncio.get_running_loop()
 
