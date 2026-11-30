@@ -33,3 +33,13 @@ Finished. Waiting on voice tests in the room (far-field distance, end-to-end tim
 - `py -m pytest -q smartcam` (PYTHONPATH=C:\Users\jasme\posture-pylibs)
 - Run: `Smart Camera.bat` (camera) / `PYTHONPATH=C:\Users\jasme\posture-pylibs py smartcam\jarvis.py` (Jarvis)
 - Needs Ollama (qwen3.5:4b) and the Voice Monkey token in smartcam/.env.
+
+## Bridge to JARVIS (spec from JARVIS, 2026-12-01)
+- done: bridge.py (tailnet-only :8765, /health, /next long-poll, /reply, X-Bridge-Key, BRIDGE_KEY in .env), wired into jarvis.py,
+  8 s fallback line, late replies 410, session ids s-yyyymmdd-n, rubbish filter, start-jarvis.bat, logs in smartcam/logs.
+- tested locally on 127.0.0.1 (BRIDGE_HOST override): health ok, 401 without key, Wi-Fi address refused, inject -> /next 1.1 s,
+  /reply -> Echo spoke once, unknown/used id -> 410.
+- blocked: Tailscale on this laptop is stuck "NoState" on college Wi-Fi (coordination server unreachable). Needs another network
+  (phone hotspot). Then: start Jarvis (bridge binds 100.x), run `py smartcam\send_bridge_key.py` (key to fedora, local copy deleted).
+- deviation: Whisper small.en on GPU not possible yet: cuBLAS borrowed from Ollama, but cuDNN is missing and the small.en download
+  is blocked on college Wi-Fi. Using base on CPU (~0.8 s).

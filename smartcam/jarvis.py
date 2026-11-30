@@ -27,6 +27,7 @@ import brain                         # noqa: E402
 import commands                      # noqa: E402
 import pc                            # noqa: E402
 import eyes                          # noqa: E402
+import bridge                        # noqa: E402
 import effects                       # noqa: E402
 import face                          # noqa: E402
 import sounddevice as sd             # noqa: E402
@@ -272,8 +273,20 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
         if quiet >= QUESTION_SILENCE:
             break
     heard = await asyncio.to_thread(brain.transcribe, gain(bytes(audio)))
-    question = brain.after_wake_word(heard)
     print(f"  you said: {heard!r}  ({time.time() - t0:.1f} s)", flush=True)
+    return await answer_question(fx, heard, t0)
+
+
+def rubbish(text):
+    """Nothing worth sending: no real words (silence, a cough, a single letter)."""
+    letters = [c for c in text if c.isalpha()]
+    return len(letters) < 3
+
+
+async def answer_question(fx, heard, t0=None):
+    """Everything after transcription: greeting, instant commands, then JARVIS (bridge) or the local model."""
+    t0 = t0 or time.time()
+    question = brain.after_wake_word(heard)
     face.state("thinking", heard)
     if question.lower().strip(" .!?") in GREETING_WORDS:
         asyncio.create_task(fx.welcome())
@@ -291,6 +304,18 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
         reply = await run_command(fx, cmd)
         print(f"  command {cmd.action} {cmd.arg or ''} done in {time.time() - t0:.1f} s", flush=True)
         return await speak(fx, reply, effect=False)
+    if rubbish(question):
+        print("  nothing to send (empty or rubbish transcript)", flush=True)
+        face.state("idle")
+        return 0.0
+    if bridge.connected():                               # JARVIS on the tailnet is the brain when he's online
+        session = bridge.new_session()
+        t1 = time.time()
+        reply = await asyncio.to_thread(bridge.ask, question, session, 8.0)
+        print(f"  JARVIS ({session}) {'answered' if reply else 'timed out'} in {time.time() - t1:.1f} s", flush=True)
+        if not reply:
+            reply = "Sorry, sir, I couldn't reach my systems."
+        return await speak(fx, reply, effect=not music_running())
     if fx.strip is None:
         await fx.ensure(timeout=2)
     before = fx.snapshot()
@@ -406,6 +431,17 @@ async def listen():
     elif START_MODE in effects.MODES:
         await fx.mode_named(START_MODE)
     face.start()
+    bridge.start()
+
+    async def injected_questions():
+        """Test questions from POST 127.0.0.1:8766/inject (no microphone needed)."""
+        nonlocal_busy = 0.0
+        while True:
+            await asyncio.sleep(0.3)
+            for q in bridge.take_injected():
+                print(f"injected: {q!r}", flush=True)
+                await answer_question(fx, "Jarvis, " + q)
+    asyncio.create_task(injected_questions())
     global WATCHER
     loop_ = asyncio.get_running_loop()
     arrivals = asyncio.Queue()
@@ -442,6 +478,15 @@ async def listen():
     print('Listening. Say "Jarvis" and a question. Ctrl+C to stop.', flush=True)
     if os.environ.get("JARVIS_OPEN_FACE"):
         face.show()
+
+    async def stop_when_window_closes():
+        """Jarvis only runs while his face window is open: closing it switches him off."""
+        while True:
+            await asyncio.sleep(2)
+            if face.window_closed():
+                print("Face window closed: Jarvis switching off.", flush=True)
+                os._exit(0)
+    asyncio.create_task(stop_when_window_closes())
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
         busy_until, phrase, noise = 0.0, bytearray(), 300.0
         agc = AutoGain()
@@ -464,7 +509,6 @@ async def listen():
                 print("  hearing:", text, flush=True)
             if is_wake(result) and time.time() > busy_until:
                 print("heard:", text, flush=True)
-                face.show()                                 # pops the face up if its window was closed
                 busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
                 busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
                 while not blocks.empty():

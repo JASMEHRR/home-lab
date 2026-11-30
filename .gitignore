@@ -26,3 +26,5 @@ smartcam/faces/
 smartcam/models/
 smartcam/voice/
 smartcam/jarvis.log
+smartcam/logs/
+smartcam/bridge-key.txt

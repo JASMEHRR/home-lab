@@ -40,9 +40,11 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-cache")
         self.end_headers()
+        global _ever_viewed, _last_viewer
         q = queue.Queue()
         with _lock:
             _clients.append(q)
+            _ever_viewed = True
         try:
             q.put(json.dumps(_last))
             while True:
@@ -58,10 +60,21 @@ class Handler(SimpleHTTPRequestHandler):
             with _lock:
                 if q in _clients:
                     _clients.remove(q)
+                _last_viewer = time.time()
 
 
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 _opened_at = 0.0
+_ever_viewed = False
+_last_viewer = 0.0
+
+
+def window_closed(grace=6.0):
+    """True once the face window has been open and then closed for `grace` seconds (a reload is not a close)."""
+    with _lock:
+        if _clients:
+            return False
+    return _ever_viewed and time.time() - _last_viewer > grace
 
 
 def viewers():

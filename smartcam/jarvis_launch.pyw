@@ -29,7 +29,8 @@ if running():
 sys.path.insert(0, LIBS)
 os.environ["PYTHONPATH"] = LIBS
 os.environ["JARVIS_OPEN_FACE"] = "1"                 # open the face once he is ready
-log = open(os.path.join(HERE, "jarvis.log"), "a", buffering=1, encoding="utf-8")
+os.makedirs(os.path.join(HERE, "logs"), exist_ok=True)
+log = open(os.path.join(HERE, "logs", "jarvis.log"), "a", buffering=1, encoding="utf-8")
 sys.stdout = sys.stderr = log
 sys.argv = [os.path.join(HERE, "jarvis.py")]
 runpy.run_path(sys.argv[0], run_name="__main__")
