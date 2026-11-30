@@ -30,7 +30,7 @@ RATE = 16000
 PHRASES = ["jarvis i'm back", "jarvis i am back", "jarvis", "[unk]"]
 TALK_HUE = 0                         # red, same as walking in
 TALK_SECONDS = 4.5
-ECHO_DELAY = 2.0                     # the Echo starts speaking about this long after the request (Amazon's delay)
+ECHO_DELAY = float(lights.read_env().get("ECHO_DELAY", 2.0))   # seconds until the Echo starts talking (tune in .env)
 GREETINGS = [
     "Welcome back, sir. Lights are on.",
     "Good to have you back, sir. All systems are online.",
@@ -141,7 +141,7 @@ async def respond(strip):
     on_echo = await asyncio.to_thread(echo.say_now, line)   # Echo speaks it in the Jarvis voice
     if not on_echo:
         speak_on_laptop(line)                                # Echo unreachable: the laptop says it, instantly
-    seconds = speech_seconds(line)
+    seconds = echo.speak_seconds(line) if on_echo else speech_seconds(line)
     if strip is None:
         return None
     try:
