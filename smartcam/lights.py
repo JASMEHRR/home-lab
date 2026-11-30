@@ -26,7 +26,8 @@ ENV_PATH = os.path.join(HERE, ".env")
 
 # name: (hue 0-360, saturation 0-100, brightness 1-100); None = turn off
 SCENES = {
-    "welcome": ("breathe", 0, 100),  # red, fades up and down twice then stays on, when I walk in
+    "welcome": ("fade", 0, 100),     # red, using the strip's own off/on animation, when I walk in
+    "breathe": ("breathe", 0, 100),  # red, fades up and down twice then stays on
     "focus": "white",             # open palm: bright cool white
     "warm": "warm",               # thumbs up: cosy warm white
     "party": (280, 100, 100),     # peace sign: purple
@@ -120,6 +121,12 @@ async def apply(strip, scene, stop=lambda: False):
         await strip.set().on().brightness(70).color_temperature(2700).send(strip)
     elif spec == "dim":
         await strip.set().on().brightness(5).color_temperature(2500).send(strip)
+    elif spec[0] == "fade":
+        info = await strip.get_device_info()
+        if info.device_on:
+            await strip.off()           # the strip plays its own fade-out
+            await asyncio.sleep(1.5)
+        await strip.set().on().brightness(spec[2]).hue_saturation(spec[1], 100).send(strip)
     elif spec[0] == "breathe":
         await breathe(strip, spec[1], spec[2], stop)
     else:
