@@ -1,28 +1,35 @@
-# Build state: Stremio on the laptop
+# Build state: Jarvis upgrade (overnight, started 2026-12-01)
+
+(Previous build here, Stremio on the laptop, finished; see git history.)
 
 ## Goal
-Official Stremio desktop app installed on this Windows laptop, opens, and has its legal add-ons on.
-Finish line: Stremio launches from the Start menu; add-on list shows the official ones enabled.
+Jarvis on the laptop does things, not just talks, hears from across the room, answers faster,
+drives the L900 strip with smooth cool-coloured modes, and shows a live orb face like Ascend / Glass Home.
+Finish line:
+- "Jarvis, lights off / on / ocean mode / brighter / blue" changes the strip and Jarvis says so (truthfully).
+- Wake word works from ~2 to 3 m at normal voice (software gain).
+- Light commands answered with no model call; questions answered with one short sentence.
+- No red anywhere in Jarvis's effects; talking effect is a smooth breathe, not a flicker.
+- `Jarvis.bat` opens the orb face full screen and it changes state live (idle / listening / thinking / speaking).
 
 ## Stages
-1. done: downloaded StremioSetup-v5.0.24_x64.exe from dl.strem.io (stremio.com/downloads) into apks\stremio-windows\
-   SHA-256 12DC718E02773D747F85D5AAC765CF73915B63C582EA799CC4F9B880F1242842
-2. done: Authenticode signature Valid, "CN=Smart Code OOD" (Sofia, BG), issued by Sectigo. Installed per-user, no admin:
-   C:\Users\jasme\AppData\Local\Programs\Stremio\ ("Stremio version 5.0.24" in Apps)
-3. done: launched; stremio-shell-ng (window "Stremio") + stremio-runtime running. Start menu + desktop shortcut created.
-4. blocked: add-ons are saved to the Stremio account, so they need his sign-in first.
-5. done: report
+1. done: actions. Fast command router (lights on/off, modes, brightness, colours, music mode, time) + model fallback
+   that can return an action. Jarvis only claims what actually ran.
+2. done: light engine. Cool palette, smooth breathe for talking/thinking, new modes (ocean, aurora, focus, chill,
+   night, party), no red.
+3. done, unverified by voice at distance: far field. Automatic gain on mic audio before wake word and transcription; tuned confidence.
+4. todo: latency. Command path skips the model; measure and trim each step; keep models warm.
+5. todo: face. smartcam/face/ page with Glass Home's orb.js, live state over a local event stream, full screen.
+6. todo: launcher, README, report.
 
 ## Now
-Waiting on sign-in for stage 4.
+Stage 4 (latency): measure each step live, then stage 5 face page.
 
-## Blocked (needs JasMehr)
-- Sign in to Stremio on the laptop (same account as the TV). Then the official add-ons that come with the account are on
-  automatically, on both laptop and TV. More official ones: Add-ons button, top right in Stremio.
+## Blocked
+- Strip control only works on college Wi-Fi (strip lives there). On other networks the light commands run but can't
+  reach the strip, and Jarvis says so.
 
-## Not doing
-- Piracy add-ons (Torrentio and similar). Declined in chat.
-
-## Notes
-- The installer is Inno Setup: silent switches are /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER (not /S).
-- Uninstall: Settings > Apps > Stremio, or C:\Users\jasme\AppData\Local\Programs\Stremio\unins000.exe
+## How to run and test
+- `py -m pytest -q smartcam` (PYTHONPATH=C:\Users\jasme\posture-pylibs)
+- Run: `Smart Camera.bat` (camera) / `PYTHONPATH=C:\Users\jasme\posture-pylibs py smartcam\jarvis.py` (Jarvis)
+- Needs Ollama (qwen3.5:4b) and the Voice Monkey token in smartcam/.env.

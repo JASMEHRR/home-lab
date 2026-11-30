@@ -86,21 +86,24 @@ def say_now(text):
         return False
     global _http
     import niquests
-    if _http is None:
-        _http = niquests.Session()           # reused, so later requests skip the connection setup
-    try:
-        r = _http.get(SAY_API, timeout=(3, 12), params={
-            "token": token, "device": env.get("ECHO_SPEAKER", JARVIS_SPEAKER),
-            "speech": speech_text(text, env),
-            "voice": env.get("ECHO_VOICE", JARVIS_VOICE)})
-        if r.status_code == 200:
-            return True
-        print(time.strftime("%H:%M:%S"), f"echo refused: {r.status_code} {r.text[:120]}", flush=True)
-    except Exception as e:
-        name = type(e).__name__
-        print(time.strftime("%H:%M:%S"), f"echo error: {name}", flush=True)
-        if "ReadTimeout" in name:      # request went out, Voice Monkey is just slow: the Echo will still speak it
-            return True
+    params = {"token": token, "device": env.get("ECHO_SPEAKER", JARVIS_SPEAKER),
+              "speech": speech_text(text, env), "voice": env.get("ECHO_VOICE", JARVIS_VOICE)}
+    # College Wi-Fi cuts about half of new connections instantly (SSLError in ~0.05 s), so retry at once.
+    for attempt in range(4):
+        if _http is None:
+            _http = niquests.Session()       # reused, so later requests skip the connection setup
+        try:
+            r = _http.get(SAY_API, timeout=(3, 12), params=params)
+            if r.status_code == 200:
+                return True
+            print(time.strftime("%H:%M:%S"), f"echo refused: {r.status_code} {r.text[:120]}", flush=True)
+            return False
+        except Exception as e:
+            name = type(e).__name__
+            if "ReadTimeout" in name:  # request went out, Voice Monkey is just slow: the Echo will still speak it
+                return True
+            print(time.strftime("%H:%M:%S"), f"echo error: {name} (try {attempt + 1})", flush=True)
+            _http = None
     return False
 
 

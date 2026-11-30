@@ -1,0 +1,45 @@
+from commands import parse
+
+
+def act(text):
+    c = parse(text)
+    return (c.action, c.arg) if c else None
+
+
+def test_on_off():
+    assert act("turn off the lights") == ("off", None)
+    assert act("Turn the lights off.") == ("off", None)
+    assert act("lights out") == ("off", None)
+    assert act("switch on the lights") == ("on", None)
+    assert act("lights on please") == ("on", None)
+
+
+def test_modes_and_colours():
+    assert act("ocean mode") == ("mode", "ocean")
+    assert act("set the lights to aurora") == ("mode", "aurora")
+    assert act("party mode") == ("mode", "party")
+    assert act("night light") == ("mode", "night")
+    assert act("make the lights blue") == ("colour", "blue")
+    assert act("change the colour to teal") == ("colour", "teal")
+    assert act("lights warm white") == ("colour", "warm white")
+
+
+def test_brightness():
+    assert act("set brightness to 40%") == ("brightness", 40)
+    assert act("lights at 70 percent") == ("brightness", 70)
+    assert act("full brightness") == ("brightness", 100)
+    assert act("make it brighter") == ("brighter", 25)
+    assert act("dim the lights") == ("dimmer", 25)
+
+
+def test_music_and_time():
+    assert act("music mode") == ("music_on", None)
+    assert act("stop music mode") == ("music_off", None)
+    assert act("what time is it") == ("time", None)
+
+
+def test_questions_go_to_the_model():
+    assert parse("what day is it") is None
+    assert parse("give me a study tip") is None
+    assert parse("how does my day look") is None
+    assert parse("tell me about the ocean") is None

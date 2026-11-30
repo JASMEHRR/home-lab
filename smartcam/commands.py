@@ -1,0 +1,81 @@
+"""
+Fast command router: understands home commands straight from the words, with no model call,
+so they run instantly and Jarvis only ever reports what actually happened.
+
+parse(text) -> Command or None. Anything that is not a command goes to the local model instead.
+"""
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+
+from effects import COLOURS, MODES, WHITES
+
+IST = timezone(timedelta(hours=5, minutes=30))
+WORD_NUMBERS = {"ten": 10, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+                "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100, "full": 100, "max": 100,
+                "maximum": 100, "half": 50, "minimum": 5, "lowest": 5}
+
+
+@dataclass
+class Command:
+    action: str                 # off, on, colour, mode, brightness, brighter, dimmer, music_on, music_off, time
+    arg: object = None
+    reply: str = ""             # what Jarvis says once it has worked
+    extra: dict = field(default_factory=dict)
+
+
+def _has(t, *words):
+    return any(re.search(rf"\b{w}\b", t) for w in words)
+
+
+def parse(text):
+    t = " " + re.sub(r"[^a-z0-9% ]", " ", text.lower()) + " "
+    t = re.sub(r"\s+", " ", t)
+    lightish = _has(t, "light", "lights", "lamp", "strip", "led", "leds", "room") or _has(t, "mode")
+
+    # music mode
+    if _has(t, "music mode", "music sync", "sync to music", "dance to", "party to the music"):
+        if _has(t, "stop", "off", "end", "disable"):
+            return Command("music_off", reply="Music mode off.")
+        return Command("music_on", reply="Music mode on. Play something.")
+
+    # off / on
+    if re.search(r"\b(turn|switch|shut|put) (the )?(lights?|lamp|strip|leds?) off\b", t) or \
+       re.search(r"\b(turn|switch|shut) off (the )?(lights?|lamp|strip|leds?)\b", t) or \
+       _has(t, "lights off", "lights out", "kill the lights", "go dark", "lights down completely"):
+        return Command("off", reply="Lights off.")
+    if re.search(r"\b(turn|switch|put) (the )?(lights?|lamp|strip|leds?) on\b", t) or \
+       re.search(r"\b(turn|switch) on (the )?(lights?|lamp|strip|leds?)\b", t) or _has(t, "lights on"):
+        return Command("on", reply="Lights on.")
+
+    # modes ("ocean mode", "set the lights to aurora", "night light")
+    for name in MODES:
+        if _has(t, f"{name} mode", f"{name} lights", f"{name} light") or (lightish and _has(t, name)):
+            return Command("mode", name, reply=f"{name.capitalize()} mode.")
+    if _has(t, "night light"):
+        return Command("mode", "night", reply="Night light.")
+
+    # brightness
+    m = re.search(r"\b(\d{1,3})\s*(%|percent)", t) or \
+        (lightish and re.search(r"\b(?:brightness|bright|to|at)\s+(\d{1,3})\b", t))
+    if m and (lightish or _has(t, "brightness", "percent")) or (m and "%" in m.group(0)):
+        level = max(5, min(100, int(m.group(1))))
+        return Command("brightness", level, reply=f"Brightness {level} percent.")
+    for word, level in WORD_NUMBERS.items():
+        if _has(t, "brightness") and _has(t, word):
+            return Command("brightness", level, reply=f"Brightness {level} percent.")
+    if _has(t, "brighter", "more light", "brighten", "turn it up", "lights up"):
+        return Command("brighter", 25, reply="Brighter.")
+    if _has(t, "dimmer", "dim the", "darker", "less light", "dim it", "turn it down", "lower the lights", "dim"):
+        return Command("dimmer", 25, reply="Dimmed.")
+
+    # colours ("make it blue", "lights purple", "change colour to teal")
+    for name in sorted(list(WHITES) + list(COLOURS), key=len, reverse=True):
+        if _has(t, name) and (lightish or _has(t, "colour", "color", "make it", "change it", "set it", "go", "turn")):
+            return Command("colour", name, reply=f"{name.capitalize()}.")
+
+    # time
+    if _has(t, "what time", "the time", "time is it"):
+        now = datetime.now(IST)
+        return Command("time", reply=f"It's {now.strftime('%I:%M %p').lstrip('0')}, sir.")
+    return None

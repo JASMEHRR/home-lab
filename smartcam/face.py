@@ -1,0 +1,72 @@
+"""
+Jarvis's face: a tiny local web server for smartcam/face/ plus a live event stream of his state.
+Only listens on this laptop (127.0.0.1). Open http://127.0.0.1:8770 (Jarvis.bat does it full screen).
+
+face.state("listening" | "thinking" | "speaking" | "idle", text="") from anywhere in jarvis.py.
+"""
+import json
+import os
+import queue
+import threading
+import time
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+PORT = 8770
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "face")
+_clients = []
+_lock = threading.Lock()
+_last = {"state": "idle", "text": "", "at": time.time()}
+
+
+def state(name, text=""):
+    _last.update(state=name, text=text, at=time.time())
+    msg = json.dumps(_last)
+    with _lock:
+        for q in list(_clients):
+            q.put(msg)
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=ROOT, **k)
+
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path != "/events":
+            return super().do_GET()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        q = queue.Queue()
+        with _lock:
+            _clients.append(q)
+        try:
+            q.put(json.dumps(_last))
+            while True:
+                try:
+                    msg = q.get(timeout=15)
+                    self.wfile.write(f"data: {msg}\n\n".encode())
+                except queue.Empty:
+                    self.wfile.write(b": ping\n\n")          # keeps the connection open
+                self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+            pass
+        finally:
+            with _lock:
+                if q in _clients:
+                    _clients.remove(q)
+
+
+def start():
+    if not os.path.isdir(ROOT):
+        return
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError as e:
+        print("face server not started:", e, flush=True)
+        return
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"Face: http://127.0.0.1:{PORT}", flush=True)

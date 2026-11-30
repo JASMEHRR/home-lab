@@ -24,6 +24,9 @@ sys.path.insert(0, HERE)
 import lights                        # noqa: E402  (also adds the library folder)
 import echo                          # noqa: E402
 import brain                         # noqa: E402
+import commands                      # noqa: E402
+import effects                       # noqa: E402
+import face                          # noqa: E402
 import sounddevice as sd             # noqa: E402
 from vosk import KaldiRecognizer, Model, SetLogLevel   # noqa: E402
 
@@ -44,7 +47,7 @@ class college exam study read write test sir mate wait hold one two three four f
 here there this those car bus food eat drink water coffee tea sleep bed late early still really very much more less
 show tell ask find check set put keep need help tired busy free ready done finished""".split()
 PHRASES = sorted(set(COMMON)) + ["jarvis", "[unk]"]
-WAKE_CONFIDENCE = 0.85              # how sure the recogniser must be that the word really was "jarvis"
+WAKE_CONFIDENCE = 0.80              # how sure the recogniser must be that the word really was "jarvis"
 TALK_HUE = 0                         # red, same as walking in
 TALK_SECONDS = 4.5
 COOLDOWN = 12.0                      # ignore "Jarvis" this long after a reply, so replies never stack up on the Echo
@@ -60,18 +63,6 @@ def is_wake(result):
     """True if a finished phrase contains a confident "jarvis"."""
     return any(w.get("word") == "jarvis" and w.get("conf", 0) >= WAKE_CONFIDENCE
                for w in result.get("result", []))
-
-
-async def talk_pulse(strip, seconds, wait=0.0):
-    """Dim while Jarvis "thinks", then quick uneven flicker for as long as he speaks, then steady red."""
-    loop = asyncio.get_running_loop()
-    await strip.set().on().brightness(10).hue_saturation(TALK_HUE, 100).send(strip)
-    await asyncio.sleep(wait)
-    end = loop.time() + seconds
-    while loop.time() < end:
-        await strip.set_brightness(random.choice([15, 35, 60, 85, 100]))
-        await asyncio.sleep(random.uniform(0.12, 0.22))
-    await strip.set_brightness(100)
 
 
 def speech_seconds(line):
@@ -147,46 +138,98 @@ def speak_on_laptop(line):
     p.stdin.close()
 
 
-async def get_strip():
-    try:
-        return await lights.connect()
-    except Exception as e:
-        print("lights unavailable:", str(e)[:80], flush=True)
-        return None
+MUSIC = None                           # music mode runs as its own process (music.py)
 
 
-async def respond(strip, line=None):
-    """Says line (a greeting if None) on the Echo with the light flicker.
-    The Echo request goes out first; the strip is found in parallel, so a missing strip never delays the voice.
-    Returns (strip, seconds the Echo will still be talking)."""
+def music_running():
+    return MUSIC is not None and MUSIC.poll() is None
+
+
+def stop_music():
+    global MUSIC
+    if music_running():
+        MUSIC.terminate()
+    MUSIC = None
+
+
+async def run_command(fx, cmd):
+    """Does the command for real. Returns the line to say, which only claims what actually worked."""
+    global MUSIC
+    if cmd.action == "time":
+        return cmd.reply
+    if cmd.action == "music_off":
+        stop_music()
+        return cmd.reply
+    stop_music()                                    # any light command takes the strip back from music mode
+    if cmd.action == "music_on":
+        fx._stop()
+        MUSIC = subprocess.Popen([sys.executable, os.path.join(HERE, "music.py")], creationflags=0x08000000)
+        return cmd.reply
+    ok = False
+    if cmd.action == "off":
+        ok = await fx.off()
+    elif cmd.action == "on":
+        ok = await fx.on()
+    elif cmd.action == "colour":
+        ok = await fx.colour_named(cmd.arg)
+    elif cmd.action == "mode":
+        ok = await fx.mode_named(cmd.arg)
+    elif cmd.action == "brightness":
+        ok = await fx.set_brightness(cmd.arg)
+    elif cmd.action == "brighter":
+        ok = await fx.set_brightness(fx.brightness + cmd.arg)
+    elif cmd.action == "dimmer":
+        ok = await fx.set_brightness(fx.brightness - cmd.arg)
+    return cmd.reply if ok else "I can't reach the lights from this network, sir."
+
+
+async def speak(fx, line, effect=True):
+    """Sends line to the Echo (laptop voice if the Echo can't be reached) and breathes the strip while it talks.
+    Returns how many seconds from now the Echo will still be talking."""
     t0 = time.time()
-    line = line or random.choice(GREETINGS)
-    echo_job = asyncio.create_task(asyncio.to_thread(echo.say_now, line))   # Echo speaks it in the Jarvis voice
-    if strip is None:
-        try:
-            strip = await asyncio.wait_for(get_strip(), 3)
-        except asyncio.TimeoutError:
-            print("lights unavailable: not found within 3 s", flush=True)
-    on_echo = await echo_job
-    sent = time.time() - t0
-    print(f"Jarvis: {line}  (echo {'sent' if on_echo else 'failed'} in {sent:.1f} s)", flush=True)
+    on_echo = await asyncio.to_thread(echo.say_now, line)
+    print(f"Jarvis: {line}  (echo {'sent' if on_echo else 'failed'} in {time.time() - t0:.1f} s)", flush=True)
+    face.state("speaking", line)
     if not on_echo:
-        speak_on_laptop(line)                                # Echo unreachable: the laptop says it, instantly
+        speak_on_laptop(line)
     seconds = echo.speak_seconds(line) if on_echo else speech_seconds(line)
     wait = ECHO_DELAY if on_echo else 0.3
-    if strip is None:
-        return None, wait + seconds
-    try:
-        await talk_pulse(strip, seconds, wait)
-    except Exception as e:
-        print("light error:", type(e).__name__, flush=True)
-        return None, 0.0
-    return strip, 0.0
+    if effect and fx.strip is not None:
+        asyncio.create_task(fx.talk(seconds, wait))
+    asyncio.get_running_loop().call_later(wait + seconds, face.state, "idle")
+    return wait + seconds
 
 
 GREETING_WORDS = {"i'm back", "im back", "i am back", "i'm home", "i am home", "back", "home", ""}
 QUESTION_SILENCE = 0.6                 # stop recording the question after this much quiet
 QUESTION_MAX = 8.0                     # never record longer than this
+
+
+TARGET_LEVEL = 3000                    # speech loudness the recognisers like (int16 RMS)
+MAX_GAIN = 8.0                         # never boost more than this, so room hiss is not blown up
+
+
+def gain(pcm, factor=None):
+    """Boosts quiet (far away) speech. With no factor, normalises the whole clip to TARGET_LEVEL."""
+    import numpy as np
+    a = np.frombuffer(pcm, dtype=np.int16).astype(np.float32)
+    if factor is None:
+        level = float(np.sqrt(np.mean(a * a))) if len(a) else 0.0
+        factor = min(MAX_GAIN, TARGET_LEVEL / max(level, 1.0))
+    return np.clip(a * max(1.0, factor), -32768, 32767).astype(np.int16).tobytes()
+
+
+class AutoGain:
+    """Follows how loud speech is reaching the mic and boosts it smoothly for the wake-word engine."""
+
+    def __init__(self):
+        self.speech = 600.0
+
+    def __call__(self, chunk, noise):
+        level = rms(chunk)
+        if level > noise * 2.5:                       # only learn from actual speech, not the room
+            self.speech = self.speech * 0.9 + level * 0.1
+        return gain(chunk, min(MAX_GAIN, TARGET_LEVEL / max(self.speech, 1.0)))
 
 
 def rms(chunk):
@@ -195,24 +238,11 @@ def rms(chunk):
     return float(np.sqrt(np.mean(a * a))) if len(a) else 0.0
 
 
-async def thinking_glow(strip):
-    """Slow dim breathing while the local model is thinking."""
-    try:
-        await strip.set().on().brightness(10).hue_saturation(TALK_HUE, 100).send(strip)
-        level = 10
-        while True:
-            level = 30 if level == 10 else 10
-            await strip.set_brightness(level)
-            await asyncio.sleep(0.6)
-    except asyncio.CancelledError:
-        pass
-    except Exception:
-        pass
-
-
-async def handle(strip, phrase_audio, blocks, noise):
-    """Records the rest of the question, transcribes it, answers it. Returns (strip, busy seconds)."""
+async def handle(fx, phrase_audio, blocks, noise):
+    """Records the rest of the question, transcribes it, then runs a command or asks the model.
+    Returns seconds the Echo will be busy."""
     t0 = time.time()
+    face.state("listening")
     audio, quiet, start = bytearray(phrase_audio), 0.0, time.time()
     while time.time() - start < QUESTION_MAX:
         try:
@@ -223,27 +253,34 @@ async def handle(strip, phrase_audio, blocks, noise):
         quiet = quiet + 0.1 if rms(chunk) < max(400, noise * 3) else 0.0
         if quiet >= QUESTION_SILENCE:
             break
-    heard = await asyncio.to_thread(brain.transcribe, bytes(audio))
+    heard = await asyncio.to_thread(brain.transcribe, gain(bytes(audio)))
     question = brain.after_wake_word(heard)
     print(f"  you said: {heard!r}  ({time.time() - t0:.1f} s)", flush=True)
+    face.state("thinking", heard)
     if question.lower().strip(" .!?") in GREETING_WORDS:
-        return await respond(strip)
-    if strip is None:
-        try:
-            strip = await asyncio.wait_for(get_strip(), 2)
-        except asyncio.TimeoutError:
-            pass
-    glow = asyncio.create_task(thinking_glow(strip)) if strip else None
+        asyncio.create_task(fx.welcome())
+        return await speak(fx, random.choice(GREETINGS), effect=False)
+    cmd = commands.parse(question)
+    if cmd:
+        reply = await run_command(fx, cmd)
+        print(f"  command {cmd.action} {cmd.arg or ''} done in {time.time() - t0:.1f} s", flush=True)
+        return await speak(fx, reply, effect=False)
+    if fx.strip is None:
+        await fx.ensure(timeout=2)
+    before = (fx.mode, fx.colour, fx.brightness, fx.is_on)
+    if fx.strip is not None and not music_running():
+        await fx.thinking()
     t1 = time.time()
     try:
         reply = await asyncio.to_thread(brain.answer, question)
     except Exception as e:
         print("brain error:", type(e).__name__, str(e)[:100], flush=True)
         reply = "Sorry, sir, my thinking module is offline."
-    if glow:
-        glow.cancel()
+    fx._stop()
+    if fx.strip is not None and not music_running():
+        await fx.restore(before)
     print(f"  answer in {time.time() - t1:.1f} s, {time.time() - t0:.1f} s since you stopped", flush=True)
-    return await respond(strip, reply)
+    return await speak(fx, reply, effect=not music_running())
 
 
 async def listen():
@@ -253,7 +290,9 @@ async def listen():
     await asyncio.to_thread(brain.start_ollama)
     rec = KaldiRecognizer(Model(MODEL), RATE, json.dumps(PHRASES))
     rec.SetWords(True)                   # per-word confidence, so loose matches are ignored
-    strip = await get_strip()            # keeps listening even if the strip is not on this Wi-Fi
+    fx = effects.Effects()
+    await fx.ensure(timeout=4)           # keeps listening even if the strip is not on this Wi-Fi
+    face.start()
     await asyncio.to_thread(echo.warm_up)
 
     async def keep_warm():
@@ -270,6 +309,7 @@ async def listen():
     print('Listening. Say "Jarvis" and a question. Ctrl+C to stop.', flush=True)
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
         busy_until, phrase, noise = 0.0, bytearray(), 300.0
+        agc = AutoGain()
         while True:
             data = await blocks.get()
             level = rms(data)
@@ -277,7 +317,7 @@ async def listen():
                 noise = noise * 0.98 + level * 0.02          # slowly tracks the room's background noise
             phrase += data
             phrase = phrase[-RATE * 2 * 10:]               # keep the last 10 s of the current phrase
-            if not rec.AcceptWaveform(data):
+            if not rec.AcceptWaveform(agc(data, noise)):
                 continue                           # wait for a finished phrase: partials have no confidence
             result = json.loads(rec.Result())
             text = result.get("text", "")
@@ -286,7 +326,7 @@ async def listen():
                 print("  hearing:", text, flush=True)
             if is_wake(result) and time.time() > busy_until:
                 print("heard:", text, flush=True)
-                strip, busy = await handle(strip, said, blocks, noise)
+                busy = await handle(fx, said, blocks, noise)
                 busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
                 while not blocks.empty():
                     blocks.get_nowait()
@@ -294,8 +334,9 @@ async def listen():
 
 
 async def test():
-    await respond(None)
-    await asyncio.sleep(1)
+    fx = effects.Effects()
+    await fx.ensure()
+    await asyncio.sleep(await speak(fx, random.choice(GREETINGS)) + 1)
 
 
 if __name__ == "__main__":

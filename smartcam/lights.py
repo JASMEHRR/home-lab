@@ -26,9 +26,9 @@ ENV_PATH = os.path.join(HERE, ".env")
 
 # name: (hue 0-360, saturation 0-100, brightness 1-100); None = turn off
 SCENES = {
-    "welcome": ("fade", 0, 100),     # red, using the strip's own off/on animation, when I walk in
-    "breathe": ("breathe", 0, 100),  # red, fades up and down twice then stays on
-    "on": (0, 100, 100),          # open palm: on, red
+    "welcome": ("fade", 185, 100),   # Jarvis cyan, using the strip's own off/on animation, when I walk in
+    "breathe": ("breathe", 185, 100),  # cyan, fades up and down twice then stays on
+    "on": (185, 90, 100),         # open palm: on, Jarvis cyan
     "focus": "white",             # bright cool white (no gesture yet)
     "warm": "warm",               # thumbs up: cosy warm white
     "party": (280, 100, 100),     # peace sign: purple
