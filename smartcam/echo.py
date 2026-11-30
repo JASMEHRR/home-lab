@@ -18,6 +18,30 @@ import urllib.request
 from lights import read_env
 
 API = "https://api-v2.voicemonkey.io/trigger"
+SAY_API = "https://api-v2.voicemonkey.io/announcement"
+JARVIS_SPEAKER = "jarvis-cj8nk"     # the JARVIS speaker in Voice Monkey (override with ECHO_SPEAKER in .env)
+JARVIS_VOICE = "Brian"               # British male Alexa voice
+
+
+def say(text):
+    """Speaks text on the Echo in the Jarvis voice, in the background. False if no token is set."""
+    env = read_env()
+    token = env.get("VOICEMONKEY_TOKEN")
+    if not token:
+        return False
+    url = SAY_API + "?" + urllib.parse.urlencode({
+        "token": token, "device": env.get("ECHO_SPEAKER", JARVIS_SPEAKER),
+        "text": text, "voice": env.get("ECHO_VOICE", JARVIS_VOICE)})
+
+    def send():
+        try:
+            with urllib.request.urlopen(url, timeout=8) as r:
+                r.read()
+        except Exception as e:
+            print(time.strftime("%H:%M:%S"), f"echo error (say): {type(e).__name__}", flush=True)
+
+    threading.Thread(target=send, daemon=True).start()
+    return True
 
 
 def trigger_url(env, scene):
