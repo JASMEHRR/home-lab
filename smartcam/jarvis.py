@@ -31,6 +31,7 @@ RATE = 16000
 PHRASES = ["jarvis i'm back", "jarvis i am back", "jarvis", "[unk]"]
 TALK_HUE = 0                         # red, same as walking in
 TALK_SECONDS = 4.5
+COOLDOWN = 12.0                      # ignore "Jarvis" this long after a reply, so replies never stack up on the Echo
 ECHO_DELAY = float(lights.read_env().get("ECHO_DELAY", 0.8))   # Echo starts talking this long after Voice Monkey confirms (tune in .env)
 GREETINGS = [
     "Welcome back, sir. Lights are on.",
@@ -191,7 +192,7 @@ async def listen():
             if text and text != last_text and text != "[unk]":
                 print("  hearing:", text, flush=True)          # everything it picks up, to see what it misses
                 last_text = text
-            if is_wake(text) and time.time() - last_reply > 4:
+            if is_wake(text) and time.time() - last_reply > COOLDOWN:
                 print("heard:", text, flush=True)
                 last_reply = time.time()
                 last_text = ""
