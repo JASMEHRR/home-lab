@@ -24,8 +24,9 @@ JARVIS_VOICE = "Brian"               # British male Alexa voice
 JARVIS_RATE = "115%"                 # speaking speed; Alexa's default felt slow (override with ECHO_RATE)
 
 
-def say(text):
-    """Speaks text on the Echo in the Jarvis voice, in the background. False if no token is set."""
+def say(text, on_fail=None):
+    """Speaks text on the Echo in the Jarvis voice, in the background. False if no token is set.
+    on_fail() runs if the Echo cannot be reached (for example a network that blocks Voice Monkey)."""
     env = read_env()
     token = env.get("VOICEMONKEY_TOKEN")
     if not token:
@@ -41,6 +42,8 @@ def say(text):
                 r.read()
         except Exception as e:
             print(time.strftime("%H:%M:%S"), f"echo error (say): {type(e).__name__}", flush=True)
+            if on_fail:
+                on_fail()
 
     threading.Thread(target=send, daemon=True).start()
     return True

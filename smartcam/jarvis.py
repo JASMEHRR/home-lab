@@ -63,7 +63,7 @@ def speak_on_laptop(line):
 async def respond(strip):
     line = random.choice(GREETINGS)
     print("Jarvis:", line, flush=True)
-    on_echo = echo.say(line)
+    on_echo = echo.say(line, on_fail=lambda: speak_on_laptop(line))
     if not on_echo:
         speak_on_laptop(line)
     try:
