@@ -1,5 +1,6 @@
 """
-Jarvis: say "Jarvis, I'm back" and the strip pulses cyan like Jarvis talking, while the Echo answers.
+Jarvis: say "Jarvis" and a question. The laptop transcribes it (faster-whisper), the local Qwen model answers
+(Ollama), and the Echo speaks the answer while the strip flickers. "Jarvis, I'm back" still gives a greeting.
 
   py smartcam/jarvis.py           listen (Ctrl+C to stop)
   py smartcam/jarvis.py --test    run the reply once without listening
@@ -22,6 +23,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import lights                        # noqa: E402  (also adds the library folder)
 import echo                          # noqa: E402
+import brain                         # noqa: E402
 import sounddevice as sd             # noqa: E402
 from vosk import KaldiRecognizer, Model, SetLogLevel   # noqa: E402
 
@@ -138,8 +140,11 @@ def speak_on_laptop(line):
         return
     ps = ("Add-Type -AssemblyName System.Speech; "
           "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-          f"$s.Speak('{line}')")
-    subprocess.Popen(["powershell", "-NoProfile", "-Command", ps], creationflags=0x08000000)
+          "$s.Speak([Console]::In.ReadToEnd())")
+    p = subprocess.Popen(["powershell", "-NoProfile", "-Command", ps], stdin=subprocess.PIPE,
+                         creationflags=0x08000000)
+    p.stdin.write(line.encode("utf-8"))
+    p.stdin.close()
 
 
 async def get_strip():
@@ -150,11 +155,12 @@ async def get_strip():
         return None
 
 
-async def respond(strip):
-    """Echo request goes out first; the strip is found in parallel, so a missing strip never delays the voice."""
-    import time
+async def respond(strip, line=None):
+    """Says line (a greeting if None) on the Echo with the light flicker.
+    The Echo request goes out first; the strip is found in parallel, so a missing strip never delays the voice.
+    Returns (strip, seconds the Echo will still be talking)."""
     t0 = time.time()
-    line = random.choice(GREETINGS)
+    line = line or random.choice(GREETINGS)
     echo_job = asyncio.create_task(asyncio.to_thread(echo.say_now, line))   # Echo speaks it in the Jarvis voice
     if strip is None:
         try:
@@ -167,19 +173,84 @@ async def respond(strip):
     if not on_echo:
         speak_on_laptop(line)                                # Echo unreachable: the laptop says it, instantly
     seconds = echo.speak_seconds(line) if on_echo else speech_seconds(line)
+    wait = ECHO_DELAY if on_echo else 0.3
     if strip is None:
-        return None
+        return None, wait + seconds
     try:
-        wait = ECHO_DELAY if on_echo else 0.3
         await talk_pulse(strip, seconds, wait)
     except Exception as e:
         print("light error:", type(e).__name__, flush=True)
-        return None
-    return strip
+        return None, 0.0
+    return strip, 0.0
+
+
+GREETING_WORDS = {"i'm back", "im back", "i am back", "i'm home", "i am home", "back", "home", ""}
+QUESTION_SILENCE = 0.8                 # stop recording the question after this much quiet
+QUESTION_MAX = 8.0                     # never record longer than this
+
+
+def rms(chunk):
+    import numpy as np
+    a = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
+    return float(np.sqrt(np.mean(a * a))) if len(a) else 0.0
+
+
+async def thinking_glow(strip):
+    """Slow dim breathing while the local model is thinking."""
+    try:
+        await strip.set().on().brightness(10).hue_saturation(TALK_HUE, 100).send(strip)
+        level = 10
+        while True:
+            level = 30 if level == 10 else 10
+            await strip.set_brightness(level)
+            await asyncio.sleep(0.6)
+    except asyncio.CancelledError:
+        pass
+    except Exception:
+        pass
+
+
+async def handle(strip, phrase_audio, blocks, noise):
+    """Records the rest of the question, transcribes it, answers it. Returns (strip, busy seconds)."""
+    t0 = time.time()
+    audio, quiet, start = bytearray(phrase_audio), 0.0, time.time()
+    while time.time() - start < QUESTION_MAX:
+        try:
+            chunk = await asyncio.wait_for(blocks.get(), 1)
+        except asyncio.TimeoutError:
+            break
+        audio += chunk
+        quiet = quiet + 0.1 if rms(chunk) < max(400, noise * 3) else 0.0
+        if quiet >= QUESTION_SILENCE:
+            break
+    heard = await asyncio.to_thread(brain.transcribe, bytes(audio))
+    question = brain.after_wake_word(heard)
+    print(f"  you said: {heard!r}  ({time.time() - t0:.1f} s)", flush=True)
+    if question.lower().strip(" .!?") in GREETING_WORDS:
+        return await respond(strip)
+    if strip is None:
+        try:
+            strip = await asyncio.wait_for(get_strip(), 2)
+        except asyncio.TimeoutError:
+            pass
+    glow = asyncio.create_task(thinking_glow(strip)) if strip else None
+    t1 = time.time()
+    try:
+        reply = await asyncio.to_thread(brain.answer, question)
+    except Exception as e:
+        print("brain error:", type(e).__name__, str(e)[:100], flush=True)
+        reply = "Sorry, sir, my thinking module is offline."
+    if glow:
+        glow.cancel()
+    print(f"  answer in {time.time() - t1:.1f} s, {time.time() - t0:.1f} s since you stopped", flush=True)
+    return await respond(strip, reply)
 
 
 async def listen():
     SetLogLevel(-1)
+    print("Loading speech and thinking models...", flush=True)
+    await asyncio.to_thread(brain.load_whisper)
+    await asyncio.to_thread(brain.start_ollama)
     rec = KaldiRecognizer(Model(MODEL), RATE, json.dumps(PHRASES))
     rec.SetWords(True)                   # per-word confidence, so loose matches are ignored
     strip = await get_strip()            # keeps listening even if the strip is not on this Wi-Fi
@@ -196,23 +267,30 @@ async def listen():
     def on_audio(data, frames, t, status):
         loop.call_soon_threadsafe(blocks.put_nowait, bytes(data))
 
-    print('Listening. Say "Jarvis, I\'m back". Ctrl+C to stop.', flush=True)
+    print('Listening. Say "Jarvis" and a question. Ctrl+C to stop.', flush=True)
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
-        last_reply = 0.0
+        busy_until, phrase, noise = 0.0, bytearray(), 300.0
         while True:
             data = await blocks.get()
+            level = rms(data)
+            if level < noise * 2:
+                noise = noise * 0.98 + level * 0.02          # slowly tracks the room's background noise
+            phrase += data
+            phrase = phrase[-RATE * 2 * 10:]               # keep the last 10 s of the current phrase
             if not rec.AcceptWaveform(data):
                 continue                           # wait for a finished phrase: partials have no confidence
             result = json.loads(rec.Result())
             text = result.get("text", "")
+            said, phrase = bytes(phrase), bytearray()
             if text and text != "[unk]":
                 print("  hearing:", text, flush=True)
-            if is_wake(result) and time.time() - last_reply > COOLDOWN:
+            if is_wake(result) and time.time() > busy_until:
                 print("heard:", text, flush=True)
-                last_reply = time.time()
+                strip, busy = await handle(strip, said, blocks, noise)
+                busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
                 while not blocks.empty():
                     blocks.get_nowait()
-                strip = await respond(strip)
+                rec.Reset()
 
 
 async def test():

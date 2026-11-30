@@ -26,6 +26,8 @@ CHARS_PER_SECOND = 16.5              # Matthew at 110%, used to time the light f
 
 
 def speech_text(text, env):
+    from xml.sax.saxutils import escape
+    text = escape(text)                  # answers are free text: & < > would break the tag
     return f'<prosody rate="{env.get("ECHO_RATE", JARVIS_RATE)}" volume="x-loud">{text}</prosody>'
 
 
