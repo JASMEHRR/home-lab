@@ -20,10 +20,10 @@ Finish line:
 3. done, unverified by voice at distance: far field. Automatic gain on mic audio before wake word and transcription; tuned confidence.
 4. done: latency. Command path skips the model; measure and trim each step; keep models warm.
 5. done: face. smartcam/face/ page with Glass Home's orb.js, live state over a local event stream, full screen.
-6. todo: launcher, README, report.
+6. done: Jarvis.bat launcher, README row, Jarvis running.
 
 ## Now
-Stage 6: Jarvis.bat launcher, README, start Jarvis, report.
+Finished. Waiting on voice tests in the room (far-field distance, end-to-end timing).
 
 ## Blocked
 - Strip control only works on college Wi-Fi (strip lives there). On other networks the light commands run but can't
