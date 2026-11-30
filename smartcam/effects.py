@@ -20,6 +20,8 @@ COLOURS = {
     "ice": (190, 35), "cyan": (185, 90), "teal": (170, 85), "mint": (150, 60), "green": (130, 80),
     "sky": (200, 75), "blue": (220, 95), "indigo": (245, 90), "violet": (270, 80), "purple": (280, 85),
     "lavender": (265, 40), "magenta": (300, 75), "pink": (320, 55),
+    # warm colours: only when he asks for them; never used for Jarvis's own effects
+    "red": (0, 95), "coral": (10, 70), "orange": (25, 95), "amber": (38, 95), "yellow": (52, 90), "gold": (45, 85),
 }
 WHITES = {"white": 5000, "cool white": 6500, "daylight": 6500, "warm white": 2900, "warm": 2900}
 JARVIS = COLOURS["cyan"]                 # Jarvis's own colour, like the Ascend / Glass Home orb

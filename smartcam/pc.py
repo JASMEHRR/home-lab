@@ -1,0 +1,56 @@
+"""
+Laptop controls Jarvis can use: media keys (play/pause, next, previous), volume, mute, and opening
+sites or apps. Media keys work with whatever is playing (Spotify, YouTube in Chrome, etc.).
+"""
+import ctypes
+import os
+import time
+import urllib.parse
+import webbrowser
+
+VK = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2,
+      "volume_up": 0xAF, "volume_down": 0xAE, "mute": 0xAD}
+SITES = {"youtube": "https://www.youtube.com", "spotify": "https://open.spotify.com",
+         "gmail": "https://mail.google.com", "google": "https://www.google.com",
+         "netflix": "https://www.netflix.com", "whatsapp": "https://web.whatsapp.com",
+         "calendar": "https://calendar.google.com", "maps": "https://maps.google.com",
+         "github": "https://github.com", "ascend": "https://ascend-delta-sage.vercel.app"}
+APPS = {"spotify": "spotify:", "calculator": "calc.exe", "notepad": "notepad.exe",
+        "file explorer": "explorer.exe", "explorer": "explorer.exe", "settings": "ms-settings:",
+        "camera": "microsoft.windows.camera:"}
+
+
+def key(name, times=1):
+    code = VK[name]
+    for _ in range(times):
+        ctypes.windll.user32.keybd_event(code, 0, 0, 0)
+        ctypes.windll.user32.keybd_event(code, 0, 2, 0)
+        time.sleep(0.03)
+
+
+def volume(direction, steps=5):
+    """Each step is 2% in Windows."""
+    key("volume_up" if direction == "up" else "volume_down", steps)
+
+
+def open_thing(name):
+    """Opens a known app, else a known site. Returns True if it knew the name."""
+    name = name.lower().strip()
+    if name in APPS:
+        try:
+            os.startfile(APPS[name])
+            return True
+        except OSError:
+            pass
+    if name in SITES:
+        webbrowser.open(SITES[name])
+        return True
+    return False
+
+
+def search(query):
+    webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(query))
+
+
+def play_on_youtube(query):
+    webbrowser.open("https://www.youtube.com/results?search_query=" + urllib.parse.quote(query))

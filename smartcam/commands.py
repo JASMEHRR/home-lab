@@ -48,8 +48,8 @@ def parse(text):
         return Command("music_on", reply="Music mode on. Play something.")
 
     # off / on
-    if re.search(r"\b(turn|switch|shut|put) (the )?(lights?|lamp|strip|leds?) off\b", t) or \
-       re.search(r"\b(turn|switch|shut) off (the )?(lights?|lamp|strip|leds?)\b", t) or \
+    if re.search(r"\b(turn|switch|shut|put) (the |our |my |all )?(lights?|lamp|strip|leds?) (off|of)\b", t) or \
+       re.search(r"\b(turn|switch|shut) (off|of) (the |our |my |all )?(the )?(lights?|lamp|strip|leds?)\b", t) or \
        _has(t, "lights off", "lights out", "kill the lights", "go dark", "lights down completely"):
         return Command("off", reply="Lights off.")
     if re.search(r"\b(turn|switch|put) (the )?(lights?|lamp|strip|leds?) on\b", t) or \
@@ -81,6 +81,36 @@ def parse(text):
     for name in sorted(list(WHITES) + list(COLOURS), key=len, reverse=True):
         if _has(t, name) and (lightish or _has(t, "colour", "color", "make it", "change it", "set it", "go", "turn")):
             return Command("colour", name, reply=f"{name.capitalize()}.")
+
+    # laptop media and volume
+    media_word = r"(music|song|songs|track|video|it|this|playback|spotify|youtube)"
+    if re.search(rf"\b(pause|stop) (the )?{media_word}\b", t) or re.fullmatch(r" (pause|stop) ", t):
+        return Command("media", "play_pause", reply="Paused.")
+    if re.search(rf"\b(play|resume|unpause|continue) (the )?{media_word}\b", t) or re.fullmatch(r" (play|resume) ", t):
+        return Command("media", "play_pause", reply="Playing.")
+    if re.search(rf"\b(next|skip)( {media_word}| this)?\b", t) and not _has(t, "next week", "next time"):
+        return Command("media", "next", reply="Next one.")
+    if re.search(rf"\b(previous|last|go back)( {media_word})\b", t):
+        return Command("media", "previous", reply="Going back.")
+    if _has(t, "unmute", "mute", "mute it"):
+        return Command("volume", "mute", reply="Muted." if not _has(t, "unmute") else "Unmuted.")
+    if _has(t, "volume up", "louder", "turn up the volume", "turn the volume up", "increase the volume", "raise the volume"):
+        return Command("volume", "up", reply="Louder.")
+    if _has(t, "volume down", "quieter", "lower the volume", "turn down the volume", "turn the volume down",
+            "decrease the volume", "reduce the volume"):
+        return Command("volume", "down", reply="Quieter.")
+
+    # opening, searching, YouTube (uses the original words for the query)
+    raw = re.sub(r"^\W*(jarvis\W+)?", "", text.strip(), flags=re.I).rstrip(" .!?")
+    m = re.match(r"(?i)^(?:please\s+)?play (.+?) on youtube$", raw) or re.match(r"(?i)^youtube (.+)$", raw)
+    if m:
+        return Command("youtube", m.group(1), reply=f"Playing {m.group(1)} on YouTube.")
+    m = re.match(r"(?i)^(?:please\s+)?(?:search|google|look up)(?: for)? (.+)$", raw)
+    if m:
+        return Command("search", m.group(1), reply=f"Searching for {m.group(1)}.")
+    m = re.match(r"(?i)^(?:please\s+)?(?:open|launch|start) (?:the |my )?(.+?)(?: app)?$", raw)
+    if m and "mode" not in m.group(1).lower():
+        return Command("open", m.group(1).lower(), reply=f"Opening {m.group(1)}.")
 
     # time
     if _has(t, "what time", "the time", "time is it"):

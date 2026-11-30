@@ -31,8 +31,6 @@ SYSTEM = (
     "Never talk about him in the third person. "
     "Answer in ONE short sentence, at most 25 words. "
     "Plain text only: no lists, markdown, emoji or symbols. Calm, helpful, lightly witty. "
-    "You cannot switch or control anything yourself: light commands are handled by another system before you. "
-    "Never say you turned something on, off or changed it. If asked to control something you cannot, say you cannot do that yet. "
     "Do not invent facts or stories. If you do not know something live (weather, news, his schedule), "
     "say briefly that you cannot see it yet. "
     "Current date and time in India: {now}."
@@ -112,3 +110,54 @@ def answer(question):
     reply = clean_for_speech(_chat(messages)) or "Sorry, sir, I lost my train of thought."
     _history.extend([{"role": "user", "content": question}, {"role": "assistant", "content": reply}])
     return reply
+
+
+ACTIONS = ["none", "lights_off", "lights_on", "colour", "mode", "brightness", "brighter", "dimmer",
+           "music_mode_on", "music_mode_off", "media", "volume", "open", "search", "youtube", "time"]
+ROUTER = (
+    "You are Jarvis, a home assistant that controls a light strip and this laptop. "
+    "Pick ONE action for what the user wants, then a short spoken line (at most 20 words, plain text, call him sir).\n"
+    "Actions and their arg:\n"
+    "- lights_off / lights_on: no arg\n"
+    "- colour: arg is one of {colours}\n"
+    "- mode: arg is one of {modes} (the strip's light effects)\n"
+    "- brightness: arg is a number 5 to 100\n"
+    "- brighter / dimmer: no arg\n"
+    "- music_mode_on / music_mode_off: lights react to music through the mic\n"
+    "- media: arg is play_pause, next, previous or stop (music or video playing on the laptop)\n"
+    "- volume: arg is up, down or mute (the laptop's volume)\n"
+    "- open: arg is an app or site name, e.g. youtube, spotify, gmail, netflix, whatsapp, calendar, calculator\n"
+    "- search: arg is what to search on Google\n"
+    "- youtube: arg is what to play or find on YouTube\n"
+    "- time: no arg\n"
+    "- none: just talk or answer a question; put the answer in say\n"
+    "Speech-to-text makes mistakes: 'turn of' means turn off, 'lies' may be lights. Infer the intent generously. "
+    "For an action, say should confirm it briefly (it will be done). Never refuse a home or laptop action. "
+    "If he is rude or joking, answer with dry wit, never a lecture. "
+    "If asked about live things you cannot see (news, weather, his schedule), use action none and say so in one line. "
+    "Current date and time in India: {now}."
+)
+ROUTE_SCHEMA = {
+    "type": "object",
+    "properties": {"action": {"type": "string", "enum": ACTIONS},
+                   "arg": {"type": "string"},
+                   "say": {"type": "string"}},
+    "required": ["action", "arg", "say"],
+}
+
+
+def route(question, colours, modes):
+    """One model call that either picks an action or answers. Returns (action, arg, say)."""
+    now = datetime.now(IST).strftime("%A %d %B %Y, %I:%M %p")
+    messages = [{"role": "system", "content": ROUTER.format(colours=", ".join(colours), modes=", ".join(modes), now=now)}]
+    messages += _history[-HISTORY_TURNS * 2:]
+    messages.append({"role": "user", "content": question})
+    body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h", "format": ROUTE_SCHEMA,
+            "messages": messages, "options": {"num_predict": 90, "temperature": 0.3}}
+    req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        out = json.loads(json.load(r)["message"]["content"])
+    action = out.get("action") if out.get("action") in ACTIONS else "none"
+    say = clean_for_speech(out.get("say", "")) or "Done, sir."
+    _history.extend([{"role": "user", "content": question}, {"role": "assistant", "content": say}])
+    return action, (out.get("arg") or "").strip().lower(), say

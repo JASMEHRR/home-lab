@@ -25,6 +25,7 @@ import lights                        # noqa: E402  (also adds the library folder
 import echo                          # noqa: E402
 import brain                         # noqa: E402
 import commands                      # noqa: E402
+import pc                            # noqa: E402
 import effects                       # noqa: E402
 import face                          # noqa: E402
 import sounddevice as sd             # noqa: E402
@@ -159,6 +160,9 @@ async def run_command(fx, cmd):
     global MUSIC
     if cmd.action == "time":
         return cmd.reply
+    if cmd.action in ("media", "volume", "open", "search", "youtube"):
+        await do_action(fx, cmd.action, cmd.arg)
+        return cmd.reply
     if cmd.action == "music_off":
         ok = await fx.on()
         return cmd.reply if ok else "I can't reach the lights from this network, sir."
@@ -280,20 +284,66 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
         return await speak(fx, reply, effect=False)
     if fx.strip is None:
         await fx.ensure(timeout=2)
-    before = (fx.mode, fx.colour, fx.brightness, fx.is_on)
+    before = fx.snapshot()
     if fx.strip is not None and not music_running():
         await fx.thinking()
     t1 = time.time()
     try:
-        reply = await asyncio.to_thread(brain.answer, question)
+        action, arg, reply = await asyncio.to_thread(
+            brain.route, question, list(effects.COLOURS) + list(effects.WHITES), list(effects.MODES))
     except Exception as e:
         print("brain error:", type(e).__name__, str(e)[:100], flush=True)
-        reply = "Sorry, sir, my thinking module is offline."
+        action, arg, reply = "none", "", "Sorry, sir, my thinking module is offline."
     fx._stop()
+    print(f"  model: {action} {arg!r} in {time.time() - t1:.1f} s", flush=True)
+    if action != "none":
+        result = await do_action(fx, action, arg)
+        if result:                                   # only report what really happened
+            reply = result if result.startswith("I can't") else reply
+        print(f"  did {action} {arg} in {time.time() - t0:.1f} s since you stopped", flush=True)
+        return await speak(fx, reply, effect=False)
     if fx.strip is not None and not music_running():
         await fx.restore(before)
     print(f"  answer in {time.time() - t1:.1f} s, {time.time() - t0:.1f} s since you stopped", flush=True)
     return await speak(fx, reply, effect=not music_running())
+
+
+ACTION_TO_COMMAND = {"lights_off": "off", "lights_on": "on", "colour": "colour", "mode": "mode",
+                     "brightness": "brightness", "brighter": "brighter", "dimmer": "dimmer",
+                     "music_mode_on": "music_on", "music_mode_off": "music_off", "time": "time"}
+
+
+async def do_action(fx, action, arg):
+    """Runs an action the model picked. Returns "" on success or the line to say if it could not be done."""
+    if action in ACTION_TO_COMMAND:
+        name = ACTION_TO_COMMAND[action]
+        if name == "colour" and arg not in effects.COLOURS and arg not in effects.WHITES:
+            return f"I don't know the colour {arg}, sir."
+        if name == "mode" and arg not in effects.MODES:
+            return f"I don't have a {arg} mode, sir."
+        if name == "brightness":
+            digits = "".join(ch for ch in arg if ch.isdigit())
+            arg = int(digits) if digits else 70
+        if name in ("brighter", "dimmer"):
+            arg = 25
+        said = await run_command(fx, commands.Command(name, arg or None))
+        return said if said.startswith("I can't") else ""
+    if action == "media":
+        pc.key({"play_pause": "play_pause", "pause": "play_pause", "play": "play_pause", "next": "next",
+                "previous": "previous", "stop": "stop"}.get(arg, "play_pause"))
+    elif action == "volume":
+        if arg == "mute":
+            pc.key("mute")
+        else:
+            pc.volume("down" if "down" in arg or "low" in arg else "up")
+    elif action == "open":
+        if not pc.open_thing(arg):
+            pc.search(arg)
+    elif action == "search":
+        pc.search(arg)
+    elif action == "youtube":
+        pc.play_on_youtube(arg)
+    return ""
 
 
 async def listen():

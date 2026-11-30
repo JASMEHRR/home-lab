@@ -58,3 +58,17 @@ def test_builtin_effects():
     assert act("oceanic mode") == ("mode", "oceanic")
     assert act("lights sunset") == ("mode", "sunset")
     assert act("rainbow mode") == ("mode", "rainbow")
+
+
+def test_laptop_controls():
+    assert act("pause the music") == ("media", "play_pause")
+    assert act("skip this track") == ("media", "next")
+    assert act("next song") == ("media", "next")
+    assert act("previous song") == ("media", "previous")
+    assert act("volume up") == ("volume", "up")
+    assert act("mute") == ("volume", "mute")
+    assert act("play lo-fi beats on youtube") == ("youtube", "lo-fi beats")
+    assert act("open gmail") == ("open", "gmail")
+    assert act("search for weather in patiala") == ("search", "weather in patiala")
+    assert act("lights red") == ("colour", "red")
+    assert parse("what's next week like") is None
