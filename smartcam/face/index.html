@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jarvis</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Outfit:wght@300;400;500&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap">
+<style>
+  :root {
+    --bg: #04070d;
+    --text: #fff;
+    --muted: rgba(255,255,255,.72);
+    --faint: rgba(255,255,255,.42);
+    --cyan: #67e8f9;
+    --teal: #5eead4;
+    --sky: #38bdf8;
+    --violet: #a78bfa;
+    --accent: var(--teal);
+    --ease-out: cubic-bezier(.2,.8,.2,1);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+    cursor: none;
+  }
+  /* soft glass glow that follows the state colour */
+  .halo {
+    position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(60vmin 60vmin at 50% 46%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%),
+      radial-gradient(120vmax 80vmax at 50% 120%, rgba(56,189,248,.06), transparent 60%);
+    transition: background .6s var(--ease-out);
+  }
+  .grain {
+    position: fixed; inset: 0; pointer-events: none; opacity: .05;
+    background-image: radial-gradient(rgba(255,255,255,.6) 1px, transparent 1px);
+    background-size: 3px 3px;
+  }
+  header {
+    position: fixed; top: clamp(16px, 4vh, 44px); left: clamp(16px, 4vw, 56px); right: clamp(16px, 4vw, 56px);
+    display: flex; justify-content: space-between; align-items: flex-start;
+  }
+  .eyebrow {
+    font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: clamp(11px, 1.1vw, 14px);
+    letter-spacing: .28em; color: var(--accent); transition: color .4s var(--ease-out);
+  }
+  .clock { text-align: right; }
+  .clock .t { font-family: 'Outfit', sans-serif; font-weight: 300; font-size: clamp(28px, 4vw, 56px);
+    line-height: 1; font-variant-numeric: tabular-nums; }
+  .clock .d { margin-top: 6px; font-family: 'JetBrains Mono', monospace; font-size: clamp(10px, 1vw, 13px);
+    letter-spacing: .2em; color: var(--faint); text-transform: uppercase; }
+  main {
+    height: 100%; display: grid; place-items: center; grid-template-rows: 1fr auto;
+    padding: clamp(88px, 14vh, 150px) 16px clamp(24px, 6vh, 64px);
+  }
+  #orbWrap { display: grid; place-items: center; }
+  #orb { display: block; }
+  .status {
+    margin-top: clamp(8px, 2vh, 20px); text-align: center;
+    font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: clamp(11px, 1.2vw, 15px);
+    letter-spacing: .34em; color: var(--accent); text-transform: uppercase; transition: color .4s var(--ease-out);
+  }
+  .lines { width: min(900px, 100%); text-align: center; min-height: 6.5em; }
+  .you { font-size: clamp(14px, 1.6vw, 20px); color: var(--faint); min-height: 1.5em;
+    transition: opacity .4s var(--ease-out); }
+  .you:not(:empty)::before { content: 'You  '; font-family: 'JetBrains Mono', monospace; font-size: .72em;
+    letter-spacing: .2em; color: var(--faint); }
+  .reply { margin-top: 10px; font-family: 'Outfit', sans-serif; font-weight: 300;
+    font-size: clamp(22px, 3.2vw, 44px); line-height: 1.2; color: var(--text);
+    transition: opacity .5s var(--ease-out), transform .5s var(--ease-out); }
+  .reply.fade { opacity: 0; transform: translateY(6px); }
+  .offline { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: .2em; color: var(--faint);
+    opacity: 0; transition: opacity .4s; }
+  body.down .offline { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="halo"></div>
+<div class="grain"></div>
+<header>
+  <div class="eyebrow">J.A.R.V.I.S</div>
+  <div class="clock"><div class="t" id="time">--:--</div><div class="d" id="date"></div></div>
+</header>
+<main>
+  <div>
+    <div id="orbWrap"><canvas id="orb"></canvas></div>
+    <div class="status" id="status">Standing by</div>
+  </div>
+  <div class="lines">
+    <div class="you" id="you"></div>
+    <div class="reply" id="reply">Say "Jarvis" to begin.</div>
+  </div>
+</main>
+<div class="offline">Jarvis is not running</div>
+<script src="orb.js"></script>
+<script>
+(function () {
+  var LABEL = { idle: 'Standing by', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' };
+  var ACCENT = { idle: '#5eead4', listening: '#38bdf8', thinking: '#a78bfa', speaking: '#67e8f9' };
+  var orb, state = 'idle', canvas = document.getElementById('orb');
+
+  function build() {
+    var size = Math.round(Math.min(window.innerWidth * 0.62, window.innerHeight * 0.5, 560));
+    canvas.style.width = canvas.style.height = size + 'px';
+    if (orb) orb.stop();
+    orb = new Orb(canvas, size, { points: 130, state: state });
+    orb.start();
+  }
+  build();
+  var rt; window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(build, 200); });
+
+  function tick() {
+    var now = new Date();
+    document.getElementById('time').textContent =
+      now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+    document.getElementById('date').textContent =
+      now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+  }
+  tick(); setInterval(tick, 1000);
+
+  var you = document.getElementById('you'), reply = document.getElementById('reply');
+  function show(msg) {
+    state = msg.state in LABEL ? msg.state : 'idle';
+    orb.set(state);
+    orb.focus(state !== 'idle');
+    var c = ACCENT[state];
+    document.getElementById('status').style.color = c;
+    document.querySelector('.eyebrow').style.color = c;
+    document.querySelector('.halo').style.background =
+      'radial-gradient(60vmin 60vmin at 50% 46%, ' + c + '26, transparent 70%),' +
+      'radial-gradient(120vmax 80vmax at 50% 120%, rgba(56,189,248,.06), transparent 60%)';
+    document.getElementById('status').textContent = LABEL[state];
+    if (state === 'listening') { you.textContent = ''; reply.classList.add('fade'); }
+    if (state === 'thinking' && msg.text) you.textContent = msg.text;
+    if (state === 'speaking' && msg.text) {
+      reply.classList.add('fade');
+      setTimeout(function () { reply.textContent = msg.text; reply.classList.remove('fade'); }, 180);
+    }
+  }
+
+  function connect() {
+    var es = new EventSource('/events');
+    es.onopen = function () { document.body.classList.remove('down'); };
+    es.onmessage = function (e) { try { show(JSON.parse(e.data)); } catch (_) {} };
+    es.onerror = function () { document.body.classList.add('down'); };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>
