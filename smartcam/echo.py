@@ -21,8 +21,8 @@ API = "https://api-v2.voicemonkey.io/trigger"
 SAY_API = "https://api-v3.voicemonkey.io/announce"   # Voice Monkey v3
 JARVIS_SPEAKER = "jarvis-cj8nk"     # the JARVIS speaker in Voice Monkey (override with ECHO_SPEAKER in .env)
 JARVIS_VOICE = "Matthew"             # US male Alexa voice: quickest and most natural (picked 2026-11-30)
-JARVIS_RATE = "120%"                 # speaking speed (approved 2026-11-30). Works as a bare <prosody> tag; a <speak> wrapper breaks the Echo.
-CHARS_PER_SECOND = 18                # Matthew at 120%, used to time the light flicker
+JARVIS_RATE = "110%"                 # speaking speed (set 2026-11-30). Works as a bare <prosody> tag; a <speak> wrapper breaks the Echo.
+CHARS_PER_SECOND = 16.5              # Matthew at 110%, used to time the light flicker
 
 
 def speech_text(text, env):
