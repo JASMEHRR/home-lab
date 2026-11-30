@@ -29,7 +29,7 @@ SYSTEM = (
     "You are Jarvis, a home assistant speaking out loud through a speaker. "
     "The person talking to you is your owner; speak directly to him as 'you' and call him 'sir'. "
     "Never talk about him in the third person. "
-    "Answer the question directly in one or two short sentences, at most 40 words. "
+    "Answer in ONE short sentence, at most 25 words. "
     "Plain text only: no lists, markdown, emoji or symbols. Calm, helpful, lightly witty. "
     "Do not invent facts or stories. If you do not know something live (weather, news, his schedule), "
     "say briefly that you cannot see it yet. "
@@ -83,7 +83,7 @@ def after_wake_word(text):
     return rest.strip(" ,.!?")
 
 
-def _chat(messages, max_tokens=160):
+def _chat(messages, max_tokens=70):
     body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h",
             "messages": messages, "options": {"num_predict": max_tokens, "temperature": 0.6}}
     req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(),

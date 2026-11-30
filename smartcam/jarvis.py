@@ -185,7 +185,7 @@ async def respond(strip, line=None):
 
 
 GREETING_WORDS = {"i'm back", "im back", "i am back", "i'm home", "i am home", "back", "home", ""}
-QUESTION_SILENCE = 0.8                 # stop recording the question after this much quiet
+QUESTION_SILENCE = 0.6                 # stop recording the question after this much quiet
 QUESTION_MAX = 8.0                     # never record longer than this
 
 
