@@ -72,3 +72,10 @@ def test_laptop_controls():
     assert act("search for weather in patiala") == ("search", "weather in patiala")
     assert act("lights red") == ("colour", "red")
     assert parse("what's next week like") is None
+
+
+def test_looking():
+    assert act("what am I holding") == ("look", "close")
+    assert act("who is in the room") == ("look", "room")
+    assert act("what do you see") == ("look", "both")
+    assert act("how do I look") == ("look", "close")

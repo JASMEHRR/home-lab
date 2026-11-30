@@ -25,3 +25,4 @@ smartcam/.env
 smartcam/faces/
 smartcam/models/
 smartcam/voice/
+smartcam/jarvis.log

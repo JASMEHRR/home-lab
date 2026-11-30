@@ -82,6 +82,18 @@ def parse(text):
         if _has(t, name) and (lightish or _has(t, "colour", "color", "make it", "change it", "set it", "go", "turn")):
             return Command("colour", name, reply=f"{name.capitalize()}.")
 
+    # looking through the cameras
+    if _has(t, "who is here", "who s here", "who is in the room", "who s in the room", "anyone here", "anybody here",
+            "is anyone", "who is there", "who do you see", "how many people"):
+        return Command("look", "room", reply="")
+    if _has(t, "what am i holding", "what s in my hand", "what is in my hand", "what is this", "what s this",
+            "look at this", "how do i look", "what am i wearing", "read this", "what colour is this",
+            "what color is this", "can you see me", "do you see me"):
+        return Command("look", "close", reply="")
+    if _has(t, "what do you see", "what can you see", "look around", "describe the room", "what s going on",
+            "use your eyes", "take a look"):
+        return Command("look", "both", reply="")
+
     # laptop media and volume
     media_word = r"(music|song|songs|track|video|it|this|playback|spotify|youtube)"
     if re.search(rf"\b(pause|stop) (the )?{media_word}\b", t) or re.fullmatch(r" (pause|stop) ", t):

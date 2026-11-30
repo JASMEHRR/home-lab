@@ -60,6 +60,25 @@ class Handler(SimpleHTTPRequestHandler):
                     _clients.remove(q)
 
 
+CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+_opened_at = 0.0
+
+
+def viewers():
+    with _lock:
+        return len(_clients)
+
+
+def show():
+    """Opens the face window if no window is showing it (and not twice within a few seconds)."""
+    global _opened_at
+    import subprocess
+    if viewers() or time.time() - _opened_at < 8 or not os.path.isfile(CHROME):
+        return
+    _opened_at = time.time()
+    subprocess.Popen([CHROME, f"--app=http://127.0.0.1:{PORT}", "--new-window", "--start-maximized"])
+
+
 def start():
     if not os.path.isdir(ROOT):
         return

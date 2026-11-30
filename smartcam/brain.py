@@ -112,7 +112,7 @@ def answer(question):
     return reply
 
 
-ACTIONS = ["none", "lights_off", "lights_on", "colour", "mode", "brightness", "brighter", "dimmer",
+ACTIONS = ["none", "look", "lights_off", "lights_on", "colour", "mode", "brightness", "brighter", "dimmer",
            "music_mode_on", "music_mode_off", "media", "volume", "open", "search", "youtube", "time"]
 ROUTER = (
     "You are Jarvis, a home assistant that controls a light strip and this laptop. "
@@ -130,6 +130,8 @@ ROUTER = (
     "- search: arg is what to search on Google\n"
     "- youtube: arg is what to play or find on YouTube\n"
     "- time: no arg\n"
+    "- look: use the cameras to see; arg is close (something he is holding or showing, his face, his outfit) "
+    "or room (who is around, what is going on)\n"
     "- none: just talk or answer a question; put the answer in say\n"
     "Speech-to-text makes mistakes: 'turn of' means turn off, 'lies' may be lights. Infer the intent generously. "
     "For an action, say should confirm it briefly (it will be done). Never refuse a home or laptop action. "
@@ -161,3 +163,26 @@ def route(question, colours, modes):
     say = clean_for_speech(out.get("say", "")) or "Done, sir."
     _history.extend([{"role": "user", "content": question}, {"role": "assistant", "content": say}])
     return action, (out.get("arg") or "").strip().lower(), say
+
+
+SEE = (
+    "You are Jarvis, looking through cameras for your owner (call him sir). "
+    "Answer his question about the picture(s) in one or two short spoken sentences, plain text. "
+    "Be concrete about what you can actually see; if the picture is too dark or unclear, say so. "
+    "People already recognised in the room: {people}."
+)
+
+
+def see(question, pictures, people=""):
+    """pictures: list of JPEG bytes. Uses the same local model, which can see images."""
+    import base64
+    messages = [{"role": "system", "content": SEE.format(people=people or "nobody recognised")},
+                {"role": "user", "content": question,
+                 "images": [base64.b64encode(p).decode() for p in pictures]}]
+    body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h", "messages": messages,
+            "options": {"num_predict": 90, "temperature": 0.3}}
+    req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=90) as r:
+        reply = clean_for_speech(json.load(r)["message"]["content"])
+    _history.extend([{"role": "user", "content": question}, {"role": "assistant", "content": reply}])
+    return reply or "I can't make anything out, sir."

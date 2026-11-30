@@ -1,0 +1,145 @@
+"""
+Jarvis's eyes: the EyeToy watches the room all the time, the laptop camera is opened only when asked.
+
+- EyeToy thread: keeps the latest picture, finds faces every half second, recognises learned people
+  (smartcam/faces/*.npy from `app.py --enroll NAME`), and reports arrivals and an empty room.
+- Laptop camera: one picture on request ("what am I holding"), then it is closed again (light off).
+- enhance(): lifts shadows and evens out the dim EyeToy / dark-room picture before anything looks at it.
+
+Pictures never leave the laptop: they go to the local vision model (Ollama) only.
+"""
+import os
+import sys
+import threading
+import time
+
+import cv2
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "posture"))
+
+LOOK_EVERY = 0.5                       # seconds between face checks on the EyeToy
+CAPTURES = os.path.join(os.path.dirname(HERE), "captures")
+
+
+def enhance(frame):
+    """Brightens dark pictures without blowing out bright ones: CLAHE on lightness plus a gamma lift."""
+    lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
+    l, a, b = cv2.split(lab)
+    l = cv2.createCLAHE(clipLimit=2.5, tileGridSize=(8, 8)).apply(l)
+    out = cv2.cvtColor(cv2.merge((l, a, b)), cv2.COLOR_LAB2BGR)
+    mean = float(out.mean())
+    if mean < 90:                                         # still dark: gamma lift towards a mid-grey average
+        gamma = max(0.45, min(1.0, np.log(110 / 255) / np.log(max(mean, 5) / 255)))
+        table = (np.linspace(0, 1, 256) ** gamma * 255).astype(np.uint8)
+        out = cv2.LUT(out, table)
+    return out
+
+
+def jpeg(frame, width=640):
+    h, w = frame.shape[:2]
+    if w > width:
+        frame = cv2.resize(frame, (width, int(h * width / w)))
+    return cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
+
+
+def laptop_picture():
+    """One enhanced picture from the laptop's own camera, or None."""
+    cam = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    try:
+        frame = None
+        for _ in range(8):                                 # first frames are dark while exposure settles
+            ok, f = cam.read()
+            if ok:
+                frame = f
+        return enhance(frame) if frame is not None else None
+    finally:
+        cam.release()
+
+
+class EyeToyWatcher(threading.Thread):
+    """Reads the EyeToy continuously, keeps the latest picture and who is in it.
+    on_event(kind, name) is called for "arrived" (a known person after being away) and "empty"."""
+
+    AWAY = 60.0                         # gone this long before coming back counts as arriving
+    EMPTY = 45.0                        # nobody seen this long = room empty
+
+    def __init__(self, on_event=None):
+        super().__init__(daemon=True)
+        self.on_event = on_event or (lambda kind, name: None)
+        self.frame = None
+        self.people = []                # names currently in view ("unknown" for strangers)
+        self.status = "starting"
+        self.last_seen = {}
+        self.last_anyone = None
+        self.occupied = False
+
+    def run(self):
+        try:
+            import usb1
+            import engine                        # posture coach's EyeToy reader (handles stalls and reconnects)
+            import app as camapp                 # face detector + recogniser + learned faces
+            det, rec, _ = self._models(camapp)
+            known = camapp.load_known()
+            ctx = usb1.USBContext()
+            cam = engine.SideCamera(ctx)
+        except Exception as e:                   # EyeToy unplugged or busy (camera app / posture coach open)
+            self.status = f"EyeToy unavailable: {str(e)[:80]}"
+            print(self.status, flush=True)
+            return
+        self.status = "watching"
+        print("Eyes: EyeToy watching the room", flush=True)
+        next_look = 0.0
+        while True:
+            try:
+                frame = cam.poll(0.02)
+            except OSError as e:
+                self.status = f"EyeToy lost: {e}"
+                print(self.status, flush=True)
+                return
+            if frame is None:
+                continue
+            self.frame = frame
+            now = time.time()
+            if now < next_look:
+                continue
+            next_look = now + LOOK_EVERY
+            names = []
+            for _, emb in camapp.faces_in(det, rec, enhance(frame)):
+                names.append(camapp.who(emb, known) or "unknown")
+            self.people = names
+            self._update(now, names)
+
+    @staticmethod
+    def _models(camapp):
+        import cv2 as _cv2
+        m = camapp.MODELS
+        det = _cv2.FaceDetectorYN.create(os.path.join(m, "face_detection_yunet_2023mar.onnx"), "", (640, 480), 0.7)
+        rec = _cv2.FaceRecognizerSF.create(os.path.join(m, "face_recognition_sface_2021dec.onnx"), "")
+        return det, rec, None
+
+    def _update(self, now, names):
+        if names:
+            self.last_anyone, self.occupied = now, True
+        elif self.occupied and self.last_anyone and now - self.last_anyone >= self.EMPTY:
+            self.occupied = False
+            self.last_seen.clear()
+            self.on_event("empty", "")
+        for name in names:
+            if name == "unknown":
+                continue
+            was = self.last_seen.get(name)
+            self.last_seen[name] = now
+            if was is None or now - was > self.AWAY:
+                self.on_event("arrived", name)
+
+    def picture(self):
+        return enhance(self.frame) if self.frame is not None else None
+
+
+def save(frame, tag):
+    os.makedirs(CAPTURES, exist_ok=True)
+    path = os.path.join(CAPTURES, time.strftime(f"jarvis_{tag}_%Y%m%d_%H%M%S.jpg"))
+    cv2.imwrite(path, frame)
+    return path

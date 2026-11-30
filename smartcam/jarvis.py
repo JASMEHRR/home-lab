@@ -26,6 +26,7 @@ import echo                          # noqa: E402
 import brain                         # noqa: E402
 import commands                      # noqa: E402
 import pc                            # noqa: E402
+import eyes                          # noqa: E402
 import effects                       # noqa: E402
 import face                          # noqa: E402
 import sounddevice as sd             # noqa: E402
@@ -140,6 +141,7 @@ def speak_on_laptop(line):
 
 
 MUSIC = None
+WATCHER = None                         # eyes.EyeToyWatcher, started by listen()
 START_MODE = ""
 CURRENT_FX = None                      # set by listen(); lets music_running() see the strip's mode
 
@@ -160,6 +162,8 @@ async def run_command(fx, cmd):
     global MUSIC
     if cmd.action == "time":
         return cmd.reply
+    if cmd.action == "look":
+        return await look(fx, cmd.arg, getattr(cmd, "question", "") or "What do you see?")
     if cmd.action in ("media", "volume", "open", "search", "youtube"):
         await do_action(fx, cmd.action, cmd.arg)
         return cmd.reply
@@ -275,6 +279,11 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
         asyncio.create_task(fx.welcome())
         return await speak(fx, random.choice(GREETINGS), effect=False)
     cmd = commands.parse(question)
+    if cmd is not None:
+        cmd.question = question
+    if cmd and cmd.action == "look":
+        face.state("thinking", heard)
+        return await speak(fx, await look(fx, cmd.arg, question), effect=True)
     if cmd and cmd.action == "welcome":
         asyncio.create_task(fx.welcome())                     # also ends music mode or any other mode
         return await speak(fx, random.choice(GREETINGS), effect=False)
@@ -297,9 +306,9 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
     fx._stop()
     print(f"  model: {action} {arg!r} in {time.time() - t1:.1f} s", flush=True)
     if action != "none":
-        result = await do_action(fx, action, arg)
+        result = await do_action(fx, action, arg, question)
         if result:                                   # only report what really happened
-            reply = result if result.startswith("I can't") else reply
+            reply = result if (result.startswith("I can't") or action == "look") else reply
         print(f"  did {action} {arg} in {time.time() - t0:.1f} s since you stopped", flush=True)
         return await speak(fx, reply, effect=False)
     if fx.strip is not None and not music_running():
@@ -313,8 +322,40 @@ ACTION_TO_COMMAND = {"lights_off": "off", "lights_on": "on", "colour": "colour",
                      "music_mode_on": "music_on", "music_mode_off": "music_off", "time": "time"}
 
 
-async def do_action(fx, action, arg):
+async def look(fx, which, question):
+    """Takes pictures (EyeToy for the room, laptop camera for close up) and asks the vision model."""
+    pics, used = [], []
+    if which in ("room", "both") and WATCHER is not None and WATCHER.frame is not None:
+        pics.append(WATCHER.picture()); used.append("eyetoy")
+    if which in ("close", "both") or not pics:
+        frame = await asyncio.to_thread(eyes.laptop_picture)
+        if frame is not None:
+            pics.append(frame); used.append("laptop")
+    if not pics:
+        return "I can't see anything, sir. Neither camera is giving me a picture."
+    for frame, tag in zip(pics, used):
+        eyes.save(frame, tag)
+    people = ", ".join(sorted(set(WATCHER.people))) if WATCHER is not None else ""
+    if which == "room" and WATCHER is not None and WATCHER.status == "watching" and "who" in question.lower():
+        known = [p for p in WATCHER.people if p != "unknown"]
+        strangers = WATCHER.people.count("unknown")
+        if not WATCHER.people:
+            pass                                          # let the model look; faces may be turned away
+        else:
+            bits = known + ([f"{strangers} person I don't recognise" if strangers == 1 else
+                             f"{strangers} people I don't recognise"] if strangers else [])
+            return "I can see " + " and ".join(bits) + ", sir."
+    t = time.time()
+    width = 256 if len(pics) == 1 else 224          # small pictures: 5 s instead of 26 s, same answer
+    reply = await asyncio.to_thread(brain.see, question, [eyes.jpeg(p, width) for p in pics], people)
+    print(f"  looked with {'+'.join(used)} in {time.time() - t:.1f} s", flush=True)
+    return reply
+
+
+async def do_action(fx, action, arg, question=""):
     """Runs an action the model picked. Returns "" on success or the line to say if it could not be done."""
+    if action == "look":
+        return await look(fx, arg if arg in ("room", "close", "both") else "both", question or "What do you see?")
     if action in ACTION_TO_COMMAND:
         name = ACTION_TO_COMMAND[action]
         if name == "colour" and arg not in effects.COLOURS and arg not in effects.WHITES:
@@ -365,6 +406,26 @@ async def listen():
     elif START_MODE in effects.MODES:
         await fx.mode_named(START_MODE)
     face.start()
+    global WATCHER
+    loop_ = asyncio.get_running_loop()
+    arrivals = asyncio.Queue()
+    WATCHER = eyes.EyeToyWatcher(lambda kind, name: loop_.call_soon_threadsafe(arrivals.put_nowait, (kind, name)))
+    WATCHER.start()
+
+    async def on_sight():
+        """Greets a known person by name when they walk in; fades the lights out when the room empties."""
+        while True:
+            kind, name = await arrivals.get()
+            if kind == "arrived":
+                print(f"  eyes: {name} walked in", flush=True)
+                if fx.mode in ("off", "on") or not fx.is_on:
+                    asyncio.create_task(fx.welcome())
+                await speak(fx, random.choice([f"Welcome back, {name}.", f"Good to see you, {name}.",
+                                               f"Hello again, {name}. Lights are up."]), effect=False)
+            elif kind == "empty" and fx.is_on and fx.mode != "music":
+                print("  eyes: room empty, lights off", flush=True)
+                await fx.off()
+    asyncio.create_task(on_sight())
     await asyncio.to_thread(echo.warm_up)
 
     async def keep_warm():
@@ -379,6 +440,8 @@ async def listen():
         loop.call_soon_threadsafe(blocks.put_nowait, bytes(data))
 
     print('Listening. Say "Jarvis" and a question. Ctrl+C to stop.', flush=True)
+    if os.environ.get("JARVIS_OPEN_FACE"):
+        face.show()
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
         busy_until, phrase, noise = 0.0, bytearray(), 300.0
         agc = AutoGain()
@@ -401,6 +464,7 @@ async def listen():
                 print("  hearing:", text, flush=True)
             if is_wake(result) and time.time() > busy_until:
                 print("heard:", text, flush=True)
+                face.show()                                 # pops the face up if its window was closed
                 busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
                 busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
                 while not blocks.empty():
