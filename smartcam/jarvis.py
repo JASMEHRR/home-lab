@@ -28,7 +28,21 @@ from vosk import KaldiRecognizer, Model, SetLogLevel   # noqa: E402
 MODEL = os.path.join(HERE, "models", "vosk-model-small-en-us-0.15")
 RATE = 16000
 # Only these phrases are listened for, which makes recognition far more reliable than open dictation.
-PHRASES = ["jarvis i'm back", "jarvis i am back", "jarvis", "[unk]"]
+# "jarvis" plus a few hundred everyday words: ordinary speech matches these instead of being forced
+# onto "jarvis" (which is what happened when the list held only the wake phrases).
+COMMON = """the be to of and a in that have i it for not on with he as you do at this but his by from they we say
+her she or an will my one all would there their what so up out if about who get which go me when make can like
+time no just him know take people into year your good some could them see other than then now look only come its
+over think also back after use two how our work first well way even new want because any these give day most us
+is are was were been has had did does doing done said says going gone got okay ok yes yeah no hey hello hi please
+thanks thank sorry right left lights light turn on off open close start stop play pause music song next louder
+quieter volume up down home room door phone call text message today tomorrow tonight morning evening night week
+what's where's how's let's i'm you're it's that's don't can't won't didn't isn't am bro man dude nice cool fine
+class college exam study read write test sir mate wait hold one two three four five six seven eight nine ten
+here there this those car bus food eat drink water coffee tea sleep bed late early still really very much more less
+show tell ask find check set put keep need help tired busy free ready done finished""".split()
+PHRASES = sorted(set(COMMON)) + ["jarvis", "[unk]"]
+WAKE_CONFIDENCE = 0.85              # how sure the recogniser must be that the word really was "jarvis"
 TALK_HUE = 0                         # red, same as walking in
 TALK_SECONDS = 4.5
 COOLDOWN = 12.0                      # ignore "Jarvis" this long after a reply, so replies never stack up on the Echo
@@ -40,9 +54,10 @@ GREETINGS = [
 ]
 
 
-def is_wake(text):
-    """"Jarvis" alone is enough: the small model often hears "jarvis" but loses "I'm back"."""
-    return "jarvis" in text.split()
+def is_wake(result):
+    """True if a finished phrase contains a confident "jarvis"."""
+    return any(w.get("word") == "jarvis" and w.get("conf", 0) >= WAKE_CONFIDENCE
+               for w in result.get("result", []))
 
 
 async def talk_pulse(strip, seconds, wait=0.0):
@@ -166,6 +181,7 @@ async def respond(strip):
 async def listen():
     SetLogLevel(-1)
     rec = KaldiRecognizer(Model(MODEL), RATE, json.dumps(PHRASES))
+    rec.SetWords(True)                   # per-word confidence, so loose matches are ignored
     strip = await get_strip()            # keeps listening even if the strip is not on this Wi-Fi
     await asyncio.to_thread(echo.warm_up)
 
@@ -182,21 +198,18 @@ async def listen():
 
     print('Listening. Say "Jarvis, I\'m back". Ctrl+C to stop.', flush=True)
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
-        last_text, last_reply = "", 0.0
+        last_reply = 0.0
         while True:
             data = await blocks.get()
-            if rec.AcceptWaveform(data):
-                text = json.loads(rec.Result()).get("text", "")
-            else:
-                text = json.loads(rec.PartialResult()).get("partial", "")   # react mid-sentence, not after the pause
-            if text and text != last_text and text != "[unk]":
-                print("  hearing:", text, flush=True)          # everything it picks up, to see what it misses
-                last_text = text
-            if is_wake(text) and time.time() - last_reply > COOLDOWN:
+            if not rec.AcceptWaveform(data):
+                continue                           # wait for a finished phrase: partials have no confidence
+            result = json.loads(rec.Result())
+            text = result.get("text", "")
+            if text and text != "[unk]":
+                print("  hearing:", text, flush=True)
+            if is_wake(result) and time.time() - last_reply > COOLDOWN:
                 print("heard:", text, flush=True)
                 last_reply = time.time()
-                last_text = ""
-                rec.Reset()
                 while not blocks.empty():
                     blocks.get_nowait()
                 strip = await respond(strip)
