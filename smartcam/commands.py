@@ -40,7 +40,7 @@ def parse(text):
         return Command("guard_off", reply="Done watching the room, sir.")
     if _has(t, "watch the room", "guard the room", "cctv mode", "cctv", "keep an eye on the room", "keep watch",
             "watch my room", "security mode", "guard mode"):
-        return Command("guard_on", reply="Understood, sir. You have a minute to leave, then I'll watch the room until you're back.")
+        return Command("guard_on", reply="Understood, sir. You have ten seconds to leave, then I'll watch the room until you're back.")
 
     # coming back / leaving the room (checked first: "I'm back, it's still on music mode" is a greeting)
     if re.match(r"^ (i m|i am|im) (back|home) ", t):

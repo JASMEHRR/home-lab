@@ -170,7 +170,7 @@ def speak_on_laptop(line):
 MUSIC = None
 OWNER = "JasMehr"                      # the person the room belongs to (his learned face name)
 GUARD = {"on": False, "since": 0.0, "visitors": 0, "photos": []}
-LEAVE_TIME = 60.0                      # after "watch the room", this long to leave before anything counts
+LEAVE_TIME = 10.0                      # after "watch the room", this long to leave before anything counts
 WATCHER = None                         # eyes.EyeToyWatcher, started by listen()
 START_MODE = ""
 CURRENT_FX = None                      # set by listen(); lets music_running() see the strip's mode
