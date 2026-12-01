@@ -81,6 +81,25 @@
     font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--faint);
     opacity: 0; transition: opacity .4s; }
   body.down .offline { opacity: 1; }
+  #orb { cursor: pointer; }
+  body { cursor: default; }
+  .cam {
+    position: fixed; right: clamp(16px, 3vw, 40px); bottom: clamp(16px, 4vh, 40px); width: min(360px, 44vw);
+    border-radius: 16px; overflow: hidden; background: rgba(10,16,28,.82); border: 1px solid rgba(103,232,249,.35);
+    box-shadow: 0 18px 60px rgba(0,0,0,.55); opacity: 0; transform: translateY(12px) scale(.98);
+    transition: opacity .35s var(--ease-out), transform .35s var(--ease-out); pointer-events: none;
+  }
+  .cam.show { opacity: 1; transform: none; }
+  .cam img { display: block; width: 100%; height: auto; }
+  .cam .tag { display: flex; justify-content: space-between; padding: 9px 12px; font-family: 'JetBrains Mono', monospace;
+    font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--cyan); }
+  .cam .tag span:last-child { color: var(--faint); }
+  .stopped { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font-family: 'JetBrains Mono', monospace;
+    font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--faint); opacity: 0; transition: opacity .3s; pointer-events: none; }
+  .stopped.show { opacity: 1; }
+  .cam { width: min(320px, 26vw); }
+  @media (max-width: 1100px) { .cam { top: clamp(76px, 12vh, 120px); bottom: auto; width: min(300px, 38vw); } }
+  @media (max-width: 600px) { .cam { width: min(220px, 50vw); } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -102,6 +121,8 @@
   </div>
 </main>
 <div class="offline">Jarvis is not running</div>
+<div class="cam" id="cam"><div id="camPic"></div><div class="tag"><span id="camCap">Camera</span><span id="camTime"></span></div></div>
+<div class="stopped" id="stopped">Stopped</div>
 <script src="orb.js"></script>
 <script>
 (function () {
@@ -129,7 +150,32 @@
   tick(); setInterval(tick, 1000);
 
   var you = document.getElementById('you'), reply = document.getElementById('reply');
+  var cam = document.getElementById('cam'), camTimer;
+  function showCamera(msg) {
+    var img = document.getElementById('camImg');
+    if (!img) {                                    // made on first use, so there is never an empty picture
+      img = new Image();
+      img.id = 'camImg';
+      img.alt = 'What Jarvis sees';
+      document.getElementById('camPic').appendChild(img);
+    }
+    img.src = msg.image;
+    document.getElementById('camCap').textContent = msg.caption || 'Camera';
+    document.getElementById('camTime').textContent =
+      new Date().toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+    cam.classList.add('show');
+    clearTimeout(camTimer);
+    camTimer = setTimeout(function () { cam.classList.remove('show'); }, 12000);
+  }
+  // click the orb: stop whatever Jarvis is thinking about or about to say
+  canvas.addEventListener('click', function () {
+    fetch('/stop', { method: 'POST' }).catch(function () {});
+    var st = document.getElementById('stopped');
+    st.classList.add('show');
+    setTimeout(function () { st.classList.remove('show'); }, 1500);
+  });
   function show(msg) {
+    if (msg.image) showCamera(msg);
     state = msg.state in LABEL ? msg.state : 'idle';
     orb.set(state);
     orb.focus(state !== 'idle');

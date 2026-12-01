@@ -86,3 +86,9 @@ def test_default_and_long_talk():
     assert act("default lights blue at 60") == ("default", ("blue", 60))
     assert parse("and also add an icon to it that is the orb and also add the same icon to ascend while you are at it please") is None
     assert act("now it turned on music mode for no reason") is None
+
+
+def test_cctv():
+    assert act("I'm going out, watch the room") == ("guard_on", None)
+    assert act("CCTV mode") == ("guard_on", None)
+    assert act("stop watching") == ("guard_off", None)

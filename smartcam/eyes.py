@@ -63,6 +63,7 @@ class EyeToyWatcher(threading.Thread):
     on_event(kind, name) is called for "arrived" (a known person after being away) and "empty"."""
 
     AWAY = 60.0                         # gone this long before coming back counts as arriving
+    STRANGER_EVERY = 30.0               # report someone unrecognised at most this often
     EMPTY = 180.0                       # nobody seen or heard this long = room empty (EyeToy only sees faces
                                         # turned towards it, so this is generous)
 
@@ -75,6 +76,8 @@ class EyeToyWatcher(threading.Thread):
         self.last_seen = {}
         self.last_anyone = None
         self.occupied = False
+        self.boxes = []                 # [(x, y, w, h), name] for the newest picture
+        self.last_stranger = 0.0
 
     def run(self):
         try:
@@ -109,10 +112,12 @@ class EyeToyWatcher(threading.Thread):
             if now < next_look:
                 continue
             next_look = now + LOOK_EVERY
-            names = []
-            for _, emb in camapp.faces_in(det, rec, enhance(frame)):
-                names.append(camapp.who(emb, known) or "unknown")
-            self.people = names
+            names, boxes = [], []
+            for box, emb in camapp.faces_in(det, rec, enhance(frame)):
+                name = camapp.who(emb, known) or "unknown"
+                names.append(name)
+                boxes.append((box, name))
+            self.people, self.boxes = names, boxes
             self._update(now, names)
 
     @staticmethod
@@ -130,6 +135,9 @@ class EyeToyWatcher(threading.Thread):
             self.occupied = False
             self.last_seen.clear()
             self.on_event("empty", "")
+        if "unknown" in names and now - self.last_stranger > self.STRANGER_EVERY:
+            self.last_stranger = now
+            self.on_event("stranger", "unknown")
         for name in names:
             if name == "unknown":
                 continue
@@ -142,8 +150,11 @@ class EyeToyWatcher(threading.Thread):
         """Someone spoke to Jarvis: the room is occupied even if no face is turned to the EyeToy."""
         self.last_anyone, self.occupied = time.time(), True
 
-    def picture(self):
-        return enhance(self.frame) if self.frame is not None else None
+    def picture(self, boxes=False):
+        if self.frame is None:
+            return None
+        img = enhance(self.frame)
+        return draw_boxes(img, self.boxes) if boxes else img
 
 
 def save(frame, tag):
@@ -151,3 +162,38 @@ def save(frame, tag):
     path = os.path.join(CAPTURES, time.strftime(f"jarvis_{tag}_%Y%m%d_%H%M%S.jpg"))
     cv2.imwrite(path, frame)
     return path
+
+
+def draw_boxes(frame, boxes):
+    """Squares around faces with their names (cyan for people Jarvis knows, amber for strangers)."""
+    out = frame.copy()
+    for (x, y, w, h), name in boxes:
+        colour = (249, 232, 103) if name != "unknown" else (36, 191, 251)       # BGR
+        cv2.rectangle(out, (int(x), int(y)), (int(x + w), int(y + h)), colour, 2)
+        label = name if name != "unknown" else "not recognised"
+        cv2.putText(out, label, (int(x), max(14, int(y) - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3, cv2.LINE_AA)
+        cv2.putText(out, label, (int(x), max(14, int(y) - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, colour, 1, cv2.LINE_AA)
+    return out
+
+
+_face_models = None
+
+
+def annotate(frame):
+    """Finds and names faces in any picture (e.g. the laptop camera). Returns (picture with squares, names)."""
+    global _face_models
+    import importlib.util
+    if _face_models is None:
+        spec = importlib.util.spec_from_file_location("camapp_annotate", os.path.join(HERE, "app.py"))
+        camapp = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(camapp)
+        det, rec, _ = EyeToyWatcher._models(camapp)
+        _face_models = (camapp, det, rec, camapp.load_known())
+    camapp, det, rec, known = _face_models
+    boxes = [(box, camapp.who(emb, known) or "unknown") for box, emb in camapp.faces_in(det, rec, frame)]
+    return draw_boxes(frame, boxes), [n for _, n in boxes]
+
+
+def data_url(frame, width=360):
+    import base64
+    return "data:image/jpeg;base64," + base64.b64encode(jpeg(frame, width)).decode()

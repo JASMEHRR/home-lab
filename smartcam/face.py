@@ -18,9 +18,13 @@ _lock = threading.Lock()
 _last = {"state": "idle", "text": "", "at": time.time()}
 
 
-def state(name, text=""):
+STOP = threading.Event()               # set when he clicks the orb: drop whatever Jarvis is doing
+
+
+def state(name, text="", image=None, caption=""):
+    """image: a data: URL to show in the camera pop-up (only sent with this message, not kept)."""
     _last.update(state=name, text=text, at=time.time())
-    msg = json.dumps(_last)
+    msg = json.dumps(dict(_last, image=image, caption=caption) if image else _last)
     with _lock:
         for q in list(_clients):
             q.put(msg)
@@ -32,6 +36,15 @@ class Handler(SimpleHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+    def do_POST(self):
+        if self.path == "/stop":
+            STOP.set()
+            self.send_response(204)
+            self.end_headers()
+        else:
+            self.send_response(404)
+            self.end_headers()
 
     def do_GET(self):
         if self.path != "/events":

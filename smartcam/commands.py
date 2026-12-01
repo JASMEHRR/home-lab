@@ -35,6 +35,13 @@ def parse(text):
     t = re.sub(r"\s+", " ", t)
     lightish = _has(t, "light", "lights", "lamp", "strip", "led", "leds", "room") or _has(t, "mode")
 
+    # CCTV: "I'm going out, watch the room", "guard the room", "CCTV mode", "stop watching"
+    if _has(t, "stop watching", "stop guarding", "cctv off", "stop cctv", "stand down"):
+        return Command("guard_off", reply="Done watching the room, sir.")
+    if _has(t, "watch the room", "guard the room", "cctv mode", "cctv", "keep an eye on the room", "keep watch",
+            "watch my room", "security mode", "guard mode"):
+        return Command("guard_on", reply="Understood, sir. I'll watch the room until you're back.")
+
     # coming back / leaving the room (checked first: "I'm back, it's still on music mode" is a greeting)
     if re.match(r"^ (i m|i am|im) (back|home) ", t):
         return Command("welcome", reply="")

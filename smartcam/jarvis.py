@@ -168,6 +168,8 @@ def speak_on_laptop(line):
 
 
 MUSIC = None
+OWNER = "JasMehr"                      # the person the room belongs to (his learned face name)
+GUARD = {"on": False, "since": 0.0, "visitors": 0, "photos": []}
 WATCHER = None                         # eyes.EyeToyWatcher, started by listen()
 START_MODE = ""
 CURRENT_FX = None                      # set by listen(); lets music_running() see the strip's mode
@@ -184,6 +186,25 @@ def stop_music():
     MUSIC = None
 
 
+def _has_leaving(question):
+    q = question.lower()
+    return any(w in q for w in ("going out", "heading out", "leaving", "going to", "be back", "bye"))
+
+
+def end_guard():
+    """Stops CCTV mode. Returns a report line if anything happened while he was out."""
+    if not GUARD["on"]:
+        return ""
+    GUARD["on"] = False
+    n = GUARD["visitors"]
+    print(f"  CCTV: stopped, {n} visit(s)", flush=True)
+    if not n:
+        return "Nobody came in while you were out, sir."
+    folder = os.path.join(os.path.dirname(HERE), "captures", "cctv")
+    return (f"While you were out, someone I don't recognise came in {'once' if n == 1 else f'{n} times'}. "
+            f"I saved the photos, sir.") if folder else ""
+
+
 async def run_command(fx, cmd):
     """Does the command for real. Returns the line to say, which only claims what actually worked."""
     global MUSIC
@@ -194,6 +215,17 @@ async def run_command(fx, cmd):
         effects.set_default(name, level)
         ok = await fx.on()
         return cmd.reply if ok else "Saved as the default, sir, but I can't reach the lights right now."
+    if cmd.action == "guard_on":
+        if WATCHER is None or WATCHER.status != "watching":
+            return "I can't watch the room, sir. The EyeToy isn't giving me a picture."
+        GUARD.update(on=True, since=time.time(), visitors=0, photos=[])
+        print("  CCTV: watching the room", flush=True)
+        face.state("idle", "Watching the room")
+        if _has_leaving(getattr(cmd, "question", "")):
+            await fx.off()
+        return cmd.reply
+    if cmd.action == "guard_off":
+        return end_guard() or cmd.reply
     if cmd.action == "look":
         return await look(fx, cmd.arg, getattr(cmd, "question", "") or "What do you see?")
     if cmd.action in ("media", "volume", "open", "search", "youtube"):
@@ -228,6 +260,12 @@ async def speak(fx, line, effect=True):
     """Sends line to the Echo (laptop voice if the Echo can't be reached) and breathes the strip while it talks.
     Returns how many seconds from now the Echo will still be talking."""
     t0 = time.time()
+    if face.STOP.is_set():                               # he clicked the orb: say nothing
+        face.STOP.clear()
+        fx._stop()
+        print("  stopped from the orb, not speaking", flush=True)
+        face.state("idle", "Stopped.")
+        return 0.0
     on_echo = await asyncio.to_thread(echo.say_now, line)
     print(f"Jarvis: {line}  (echo {'sent' if on_echo else 'failed'} in {time.time() - t0:.1f} s)", flush=True)
     face.state("speaking", line)
@@ -322,6 +360,7 @@ async def answer_question(fx, heard, t0=None):
     """Everything after transcription: greeting, instant commands, then JARVIS (bridge) or the local model."""
     t0 = t0 or time.time()
     question = brain.after_wake_word(heard)
+    face.STOP.clear()                                    # a new question: forget any earlier stop click
     face.state("thinking", heard)
     if WATCHER is not None:
         WATCHER.heard_someone()                         # talking to Jarvis means the room is not empty
@@ -337,8 +376,12 @@ async def answer_question(fx, heard, t0=None):
     if cmd and cmd.action == "look":
         face.state("thinking", heard)
         return await speak(fx, await look(fx, cmd.arg, question), effect=True)
-    if cmd and cmd.action == "welcome":                   # also ends music mode or any other mode
-        return await greet(fx)
+    if cmd and cmd.action == "welcome":                   # also ends music mode, any other mode, and CCTV
+        report = end_guard()
+        busy = await greet(fx)
+        if report:
+            busy += await speak(fx, report, effect=False)
+        return busy
     if cmd:
         reply = await run_command(fx, cmd)
         print(f"  command {cmd.action} {cmd.arg or ''} done in {time.time() - t0:.1f} s", flush=True)
@@ -418,8 +461,14 @@ async def look(fx, which, question):
             pics.append(frame); used.append("laptop")
     if not pics:
         return "I can't see anything, sir. Neither camera is giving me a picture."
+    shown = []
     for frame, tag in zip(pics, used):
-        eyes.save(frame, tag)
+        boxed, _ = await asyncio.to_thread(eyes.annotate, frame)
+        eyes.save(boxed, tag)
+        shown.append((boxed, tag))
+    for boxed, tag in shown:                          # the camera pop-up on his face
+        face.state("thinking", question, image=eyes.data_url(boxed),
+                   caption="EyeToy" if tag == "eyetoy" else "Laptop camera")
     people = ", ".join(sorted(set(WATCHER.people))) if WATCHER is not None else ""
     if which == "room" and WATCHER is not None and WATCHER.status == "watching" and "who" in question.lower():
         known = [p for p in WATCHER.people if p != "unknown"]
@@ -512,13 +561,41 @@ async def listen():
         """Greets a known person by name when they walk in; fades the lights out when the room empties."""
         while True:
             kind, name = await arrivals.get()
+            if kind == "stranger" and GUARD["on"]:
+                pic = WATCHER.picture(boxes=True)
+                if pic is not None:
+                    path = eyes.save(pic, "cctv")
+                    cctv = os.path.join(os.path.dirname(path), "cctv")
+                    os.makedirs(cctv, exist_ok=True)
+                    moved = os.path.join(cctv, os.path.basename(path))
+                    os.replace(path, moved)
+                    GUARD["photos"].append(moved)
+                    face.state("speaking", "Someone I don't recognise is in the room.",
+                               image=eyes.data_url(pic), caption="CCTV")
+                GUARD["visitors"] += 1
+                print("  CCTV: stranger in the room, photo saved", flush=True)
+                await speak(fx, f"Hello. {OWNER} is not here right now. He'll be back in a bit.", effect=False)
+                continue
+            if kind == "arrived" and GUARD["on"]:
+                if name == OWNER:
+                    print(f"  CCTV: {OWNER} is back", flush=True)
+                    report = end_guard()
+                    await greet(fx, name)
+                    if report:
+                        await asyncio.sleep(4)
+                        await speak(fx, report, effect=False)
+                else:
+                    GUARD["visitors"] += 1
+                    print(f"  CCTV: {name} came in", flush=True)
+                    await speak(fx, f"Hello, {name}. {OWNER} is not here right now. He'll be back in a bit.", effect=False)
+                continue
             if kind == "arrived":
                 print(f"  eyes: {name} walked in", flush=True)
                 if fx.mode in ("off", "on") or not fx.is_on:
                     await greet(fx, name)
                 else:                                   # a mode is running: keep it, just say hello
                     await speak(fx, random.choice([f"Welcome back, {name}.", f"Good to see you, {name}."]), effect=False)
-            elif kind == "empty" and fx.is_on and fx.mode != "music":
+            elif kind == "empty" and fx.is_on and fx.mode != "music" and not GUARD["on"]:
                 print("  eyes: room empty, lights off", flush=True)
                 await fx.off()
     asyncio.create_task(on_sight())
