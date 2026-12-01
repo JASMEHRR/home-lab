@@ -63,7 +63,8 @@ class EyeToyWatcher(threading.Thread):
     on_event(kind, name) is called for "arrived" (a known person after being away) and "empty"."""
 
     AWAY = 60.0                         # gone this long before coming back counts as arriving
-    EMPTY = 45.0                        # nobody seen this long = room empty
+    EMPTY = 180.0                       # nobody seen or heard this long = room empty (EyeToy only sees faces
+                                        # turned towards it, so this is generous)
 
     def __init__(self, on_event=None):
         super().__init__(daemon=True)
@@ -79,7 +80,10 @@ class EyeToyWatcher(threading.Thread):
         try:
             import usb1
             import engine                        # posture coach's EyeToy reader (handles stalls and reconnects)
-            import app as camapp                 # face detector + recogniser + learned faces
+            import importlib.util               # smartcam/app.py by path: posture/ has its own app.py
+            spec = importlib.util.spec_from_file_location("camapp", os.path.join(HERE, "app.py"))
+            camapp = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(camapp)     # face detector + recogniser + learned faces
             det, rec, _ = self._models(camapp)
             known = camapp.load_known()
             ctx = usb1.USBContext()
@@ -133,6 +137,10 @@ class EyeToyWatcher(threading.Thread):
             self.last_seen[name] = now
             if was is None or now - was > self.AWAY:
                 self.on_event("arrived", name)
+
+    def heard_someone(self):
+        """Someone spoke to Jarvis: the room is occupied even if no face is turned to the EyeToy."""
+        self.last_anyone, self.occupied = time.time(), True
 
     def picture(self):
         return enhance(self.frame) if self.frame is not None else None

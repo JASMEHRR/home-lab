@@ -55,11 +55,26 @@ TALK_HUE = 0                         # red, same as walking in
 TALK_SECONDS = 4.5
 COOLDOWN = 12.0                      # ignore "Jarvis" this long after a reply, so replies never stack up on the Echo
 ECHO_DELAY = float(lights.read_env().get("ECHO_DELAY", 0.8))   # Echo starts talking this long after Voice Monkey confirms (tune in .env)
-GREETINGS = [
+GREETINGS = [                          # only used when the lights really did come on
     "Welcome back, sir. Lights are on.",
     "Good to have you back, sir. All systems are online.",
     "Welcome home, sir. I have taken the liberty of turning on the lights.",
 ]
+GREETINGS_NO_LIGHTS = [                # the strip could not be reached: never claim the lights
+    "Welcome back, sir.",
+    "Good to have you back, sir.",
+    "Welcome home, sir. I can't reach the lights from here.",
+]
+
+
+async def greet(fx, name="sir"):
+    """Turns the lights up first, then says only what actually happened."""
+    lit = await fx.welcome()
+    lines = GREETINGS if lit else GREETINGS_NO_LIGHTS
+    line = random.choice(lines)
+    if name != "sir":
+        line = line.replace("sir", name)
+    return await speak(fx, line, effect=False)
 
 
 def is_wake(result):
@@ -288,18 +303,18 @@ async def answer_question(fx, heard, t0=None):
     t0 = t0 or time.time()
     question = brain.after_wake_word(heard)
     face.state("thinking", heard)
+    if WATCHER is not None:
+        WATCHER.heard_someone()                         # talking to Jarvis means the room is not empty
     if question.lower().strip(" .!?") in GREETING_WORDS:
-        asyncio.create_task(fx.welcome())
-        return await speak(fx, random.choice(GREETINGS), effect=False)
+        return await greet(fx)
     cmd = commands.parse(question)
     if cmd is not None:
         cmd.question = question
     if cmd and cmd.action == "look":
         face.state("thinking", heard)
         return await speak(fx, await look(fx, cmd.arg, question), effect=True)
-    if cmd and cmd.action == "welcome":
-        asyncio.create_task(fx.welcome())                     # also ends music mode or any other mode
-        return await speak(fx, random.choice(GREETINGS), effect=False)
+    if cmd and cmd.action == "welcome":                   # also ends music mode or any other mode
+        return await greet(fx)
     if cmd:
         reply = await run_command(fx, cmd)
         print(f"  command {cmd.action} {cmd.arg or ''} done in {time.time() - t0:.1f} s", flush=True)
@@ -455,9 +470,9 @@ async def listen():
             if kind == "arrived":
                 print(f"  eyes: {name} walked in", flush=True)
                 if fx.mode in ("off", "on") or not fx.is_on:
-                    asyncio.create_task(fx.welcome())
-                await speak(fx, random.choice([f"Welcome back, {name}.", f"Good to see you, {name}.",
-                                               f"Hello again, {name}. Lights are up."]), effect=False)
+                    await greet(fx, name)
+                else:                                   # a mode is running: keep it, just say hello
+                    await speak(fx, random.choice([f"Welcome back, {name}.", f"Good to see you, {name}."]), effect=False)
             elif kind == "empty" and fx.is_on and fx.mode != "music":
                 print("  eyes: room empty, lights off", flush=True)
                 await fx.off()
@@ -519,7 +534,7 @@ async def listen():
 async def test():
     fx = effects.Effects()
     await fx.ensure()
-    await asyncio.sleep(await speak(fx, random.choice(GREETINGS)) + 1)
+    await asyncio.sleep(await greet(fx) + 1)
 
 
 if __name__ == "__main__":
