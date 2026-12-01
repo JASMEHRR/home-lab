@@ -170,6 +170,7 @@ def speak_on_laptop(line):
 MUSIC = None
 OWNER = "JasMehr"                      # the person the room belongs to (his learned face name)
 GUARD = {"on": False, "since": 0.0, "visitors": 0, "photos": []}
+LEAVE_TIME = 60.0                      # after "watch the room", this long to leave before anything counts
 WATCHER = None                         # eyes.EyeToyWatcher, started by listen()
 START_MODE = ""
 CURRENT_FX = None                      # set by listen(); lets music_running() see the strip's mode
@@ -264,7 +265,7 @@ async def run_command(fx, cmd):
     if cmd.action == "guard_on":
         if not await start_cctv():
             return "I can't watch the room, sir. The EyeToy isn't giving me a picture."
-        GUARD.update(on=True, since=time.time(), visitors=0, photos=[])
+        GUARD.update(on=True, since=time.time() + LEAVE_TIME, visitors=0, photos=[])
         print("  CCTV: watching the room", flush=True)
         face.state("idle", "Watching the room")
         if _has_leaving(getattr(cmd, "question", "")):
@@ -614,6 +615,8 @@ async def listen():
         """Greets a known person by name when they walk in; fades the lights out when the room empties."""
         while True:
             kind, name = await arrivals.get()
+            if GUARD["on"] and time.time() < GUARD["since"]:
+                continue                                   # still giving him time to leave the room
             if kind == "stranger" and GUARD["on"]:
                 pic = WATCHER.picture(boxes=True)
                 if pic is not None:
