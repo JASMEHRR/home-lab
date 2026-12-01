@@ -13,12 +13,12 @@ DIR = os.path.join(HERE, "sounds")
 RATE = 44100
 
 
-def _tone(freqs, note=0.09, gap=0.02, volume=0.35):
+def _tone(freqs, note=0.07, gap=0.0, volume=0.08):
     out = []
     for f in freqs:
         t = np.arange(int(RATE * note)) / RATE
-        env = np.minimum(1, t / 0.008) * np.exp(-t * 18)               # quick attack, soft decay
-        wave_ = np.sin(2 * np.pi * f * t) + 0.25 * np.sin(2 * np.pi * 2 * f * t)
+        env = np.minimum(1, t / 0.015) * np.exp(-t * 30)               # gentle attack, quick fade
+        wave_ = np.sin(2 * np.pi * f * t)                               # pure, soft tone
         out += [wave_ * env * volume, np.zeros(int(RATE * gap))]
     return np.concatenate(out)
 
@@ -35,13 +35,23 @@ def _write(name, samples):
     return path
 
 
-START = _write("listen_start.wav", _tone([880, 1320]))        # up: "I'm listening"
-STOP = _write("listen_stop.wav", _tone([1175, 784]))          # down: "got it"
+START = _write("listen_start_v2.wav", _tone([660]))           # one soft tick: "listening"
+STOP = _write("listen_stop_v2.wav", _tone([495]))            # one softer, lower tick: "got it"
+
+
+def _on():
+    """JARVIS_CHIMES=off in smartcam/.env turns the ticks off completely."""
+    import lights
+    return lights.read_env().get("JARVIS_CHIMES", "on").lower() not in ("off", "0", "no", "false")
 
 
 def start():
+    if not _on():
+        return
     winsound.PlaySound(START, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
 
 
 def stop():
+    if not _on():
+        return
     winsound.PlaySound(STOP, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)

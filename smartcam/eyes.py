@@ -18,6 +18,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "posture"))
+EYETOY_LIBS = "C:/Users/jasme/eyetoy-pylibs"            # usb1 (libusb) for the EyeToy lives here
+if os.path.isdir(EYETOY_LIBS) and EYETOY_LIBS not in sys.path:
+    sys.path.append(EYETOY_LIBS)
 
 LOOK_EVERY = 0.5                       # seconds between face checks on the EyeToy
 CAPTURES = os.path.join(os.path.dirname(HERE), "captures")
