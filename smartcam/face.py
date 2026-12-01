@@ -69,12 +69,18 @@ _ever_viewed = False
 _last_viewer = 0.0
 
 
-def window_closed(grace=6.0):
-    """True once the face window has been open and then closed for `grace` seconds (a reload is not a close)."""
+_started = time.time()
+
+
+def window_closed(grace=6.0, never_opened=120.0):
+    """True once the face window has been open and then closed for `grace` seconds (a reload is not a close),
+    or if no face window has connected at all `never_opened` seconds after start (Jarvis never runs unseen)."""
     with _lock:
         if _clients:
             return False
-    return _ever_viewed and time.time() - _last_viewer > grace
+    if not _ever_viewed:
+        return time.time() - _started > never_opened
+    return time.time() - _last_viewer > grace
 
 
 def viewers():
@@ -101,4 +107,6 @@ def start():
         print("face server not started:", e, flush=True)
         return
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    global _started
+    _started = time.time()
     print(f"Face: http://127.0.0.1:{PORT}", flush=True)

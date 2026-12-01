@@ -525,15 +525,13 @@ async def listen():
         loop.call_soon_threadsafe(blocks.put_nowait, bytes(data))
 
     print('Listening. Say "Jarvis" and a question. Ctrl+C to stop.', flush=True)
-    if os.environ.get("JARVIS_OPEN_FACE"):
-        face.show()
 
     async def stop_when_window_closes():
         """Jarvis only runs while his face window is open: closing it switches him off."""
         while True:
             await asyncio.sleep(2)
             if face.window_closed():
-                print("Face window closed: Jarvis switching off.", flush=True)
+                print("Face window closed (or never opened): Jarvis switching off.", flush=True)
                 os._exit(0)
     asyncio.create_task(stop_when_window_closes())
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):

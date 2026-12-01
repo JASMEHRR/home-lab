@@ -28,7 +28,20 @@ if running():
 
 sys.path.insert(0, LIBS)
 os.environ["PYTHONPATH"] = LIBS
-os.environ["JARVIS_OPEN_FACE"] = "1"                 # open the face once he is ready
+
+
+def open_face_when_ready():
+    """Waits for Jarvis's face server, then opens the face window (the same way the shortcut does)."""
+    import time
+    for _ in range(360):                              # up to 3 minutes while the models load
+        if running():
+            subprocess.Popen([CHROME, f"--app={URL}", "--new-window"])
+            return
+        time.sleep(0.5)
+
+
+import threading  # noqa: E402
+threading.Thread(target=open_face_when_ready, daemon=True).start()
 os.makedirs(os.path.join(HERE, "logs"), exist_ok=True)
 log = open(os.path.join(HERE, "logs", "jarvis.log"), "a", buffering=1, encoding="utf-8")
 sys.stdout = sys.stderr = log

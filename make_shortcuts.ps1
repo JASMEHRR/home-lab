@@ -140,3 +140,12 @@ foreach ($lnk in $trackerLinks) {
 foreach ($lnk in @((Join-Path $Dir 'Posture Report.lnk'), (Join-Path $StartMenu 'Posture Report.lnk'))) {
     Make $lnk $report.target $report.arguments $report.icon $report.iconIndex $report.description $report.appId
 }
+
+# Jarvis: starts him and opens his face; closing the face switches him off. Own app id so a taskbar pin works.
+$jarvis = @{ target = $PythonW; arguments = "`"$Dir\smartcam\jarvis_launch.pyw`""; icon = "$Dir\smartcam\jarvis.ico"; iconIndex = 0
+             description = 'Jarvis: voice control for the lights and laptop'; appId = 'Jarvis.Orb' }
+$jarvisLinks = @((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Jarvis.lnk'), (Join-Path $StartMenu 'Jarvis.lnk'))
+if (Test-Path -LiteralPath (Join-Path $Pinned 'Jarvis.lnk')) { $jarvisLinks += (Join-Path $Pinned 'Jarvis.lnk') }
+foreach ($lnk in $jarvisLinks) {
+    Make $lnk $jarvis.target $jarvis.arguments $jarvis.icon $jarvis.iconIndex $jarvis.description $jarvis.appId
+}
