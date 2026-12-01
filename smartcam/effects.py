@@ -187,25 +187,24 @@ class Effects:
         await self._bri(high, fade=400)
 
     async def talk(self, seconds, wait=0.0):
-        """While Jarvis speaks: keep the current colour and dip gently (100% -> 75% -> 100%) on a slow breath.
-        Lights that are off stay off; built-in effects and music mode are left alone."""
+        """While Jarvis speaks: a voice-like flicker in the current colour (quick, uneven brightness jumps, like
+        syllables), then back to the usual brightness. Lights that are off stay off; built-in effects and music
+        mode are left alone."""
         if not await self.ensure():
             return
         await self.refresh()
         if not self.is_on or self.effect_on or self.mode == "music":
             return
         top = self.brightness
-        low = max(10, int(top * 0.75))
+        levels = [max(8, int(top * f)) for f in (0.35, 0.55, 0.75, 0.9, 1.0)]
 
         async def go():
             await asyncio.sleep(wait)
             end = time.time() + seconds
-            down = True
             while time.time() < end:
-                await self._bri(low if down else top, fade=1300)
-                down = not down
-                await asyncio.sleep(1.3)
-            await self._bri(top, fade=800)
+                await self._bri(random.choice(levels), fade=60)        # tiny fade: lively, not harsh
+                await asyncio.sleep(random.uniform(0.11, 0.2))
+            await self._bri(top, fade=500)
         try:
             await self._run(go())
         except asyncio.CancelledError:
