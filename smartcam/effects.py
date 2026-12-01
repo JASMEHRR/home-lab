@@ -189,7 +189,10 @@ class Effects:
     async def talk(self, seconds, wait=0.0):
         """While Jarvis speaks: keep the current colour and dip gently (100% -> 75% -> 100%) on a slow breath.
         Lights that are off stay off; built-in effects and music mode are left alone."""
-        if not await self.ensure() or not self.is_on or self.effect_on or self.mode == "music":
+        if not await self.ensure():
+            return
+        await self.refresh()
+        if not self.is_on or self.effect_on or self.mode == "music":
             return
         top = self.brightness
         low = max(10, int(top * 0.75))
@@ -230,14 +233,32 @@ class Effects:
         """No light change while he thinks (he asked for calmer lights)."""
         return
 
+    async def refresh(self):
+        """Reads what the strip is really doing (on/off, brightness, built-in effect) before acting on it."""
+        if self.dev is None:
+            return
+        try:
+            await self.dev.update()
+            self.is_on = bool(self.dev.is_on)
+            fx = self.dev.modules.get(Module.LightEffect)
+            self.effect_on = bool(fx and fx.effect not in (None, "Off", fx.LIGHT_EFFECTS_OFF if hasattr(fx, "LIGHT_EFFECTS_OFF") else "Off"))
+            if self.is_on and not self.effect_on:
+                self.brightness = self.dev.modules[Module.Light].brightness or self.brightness
+        except Exception as e:
+            self._drop(e)
+
     async def welcome(self):
-        """Walking in / "I'm back": a soft fade out and back up in his default colour. Ends any mode, music included."""
+        """Walking in / "I'm back": checks the strip first. Already on: leave it. Off (or music mode): soft fade up in
+        his default colour. Returns "already", "on", or False if the strip can't be reached."""
         if not await self.ensure():
             return False
+        await self.refresh()
+        if self.dev is None:
+            return False
+        if self.is_on and self.mode != "music":
+            return "already"                          # never flash lights that are already on
         self._stop()
-        await self._send(on=False, fade=600)
-        await asyncio.sleep(0.8)
-        return await self.on()                        # soft fade back up in his default colour
+        return "on" if await self.on() else False    # soft fade up in his default colour
 
     # ------------------------------------------------------------ modes
     async def mode_named(self, name):

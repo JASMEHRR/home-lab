@@ -72,7 +72,7 @@ _last_viewer = 0.0
 _started = time.time()
 
 
-def window_closed(grace=6.0, never_opened=120.0):
+def window_closed(grace=2.0, never_opened=120.0):
     """True once the face window has been open and then closed for `grace` seconds (a reload is not a close),
     or if no face window has connected at all `never_opened` seconds after start (Jarvis never runs unseen)."""
     with _lock:

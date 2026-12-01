@@ -28,6 +28,7 @@ import commands                      # noqa: E402
 import pc                            # noqa: E402
 import eyes                          # noqa: E402
 import bridge                        # noqa: E402
+import sounds                        # noqa: E402
 import effects                       # noqa: E402
 import face                          # noqa: E402
 import sounddevice as sd             # noqa: E402
@@ -69,8 +70,11 @@ GREETINGS_NO_LIGHTS = [                # the strip could not be reached: never c
 
 async def greet(fx, name="sir"):
     """Turns the lights up first, then says only what actually happened."""
-    lit = await fx.welcome()
-    lines = GREETINGS if lit else GREETINGS_NO_LIGHTS
+    result = await fx.welcome()                          # "on", "already", or False (strip unreachable)
+    if result == "already":
+        lines = ["Welcome back, sir.", "Good to have you back, sir.", "Welcome home, sir."]
+    else:
+        lines = GREETINGS if result else GREETINGS_NO_LIGHTS
     line = random.choice(lines)
     if name != "sir":
         line = line.replace("sir", name)
@@ -238,8 +242,8 @@ async def speak(fx, line, effect=True):
 
 
 GREETING_WORDS = {"i'm back", "im back", "i am back", "i'm home", "i am home", "back", "home", ""}
-QUESTION_SILENCE = 1.1                 # stop recording the question after this much quiet
-FOLLOW_UP = 7.0                        # seconds after he finishes talking that you can just carry on
+QUESTION_SILENCE = 1.2                 # stop recording the question after this much quiet
+FOLLOW_UP = 5.0                        # seconds after he finishes talking that you can just carry on
 QUESTION_MAX = 12.0                     # never record longer than this
 
 
@@ -290,6 +294,8 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
     then runs a command or asks the model. Returns seconds the Echo will be busy."""
     t0 = time.time()
     face.state("listening")
+    if not one_breath:
+        sounds.start()                                   # "I'm listening"
     audio, quiet, start = bytearray(phrase_audio), 0.0, time.time()
     while not one_breath and time.time() - start < QUESTION_MAX:
         try:
@@ -300,6 +306,7 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
         quiet = quiet + 0.1 if rms(chunk) < max(400, noise * 3) else 0.0
         if quiet >= QUESTION_SILENCE:
             break
+    sounds.stop()                                        # "got it": not listening any more
     heard = await asyncio.to_thread(brain.transcribe, gain(bytes(audio)))
     print(f"  you said: {heard!r}  ({time.time() - t0:.1f} s)", flush=True)
     return await answer_question(fx, heard, t0)
@@ -318,6 +325,10 @@ async def answer_question(fx, heard, t0=None):
     face.state("thinking", heard)
     if WATCHER is not None:
         WATCHER.heard_someone()                         # talking to Jarvis means the room is not empty
+    if not question.strip(" .,!?"):
+        print("  just the wake word, nothing asked", flush=True)
+        face.state("idle")
+        return 0.0
     if question.lower().strip(" .!?") in GREETING_WORDS:
         return await greet(fx)
     cmd = commands.parse(question)
@@ -529,7 +540,7 @@ async def listen():
     async def stop_when_window_closes():
         """Jarvis only runs while his face window is open: closing it switches him off."""
         while True:
-            await asyncio.sleep(2)
+            await asyncio.sleep(0.5)
             if face.window_closed():
                 print("Face window closed (or never opened): Jarvis switching off.", flush=True)
                 os._exit(0)
@@ -559,12 +570,24 @@ async def listen():
             if (is_wake(result) or follow_up) and time.time() > busy_until:
                 if follow_up and not is_wake(result):
                     print("  follow-up (no wake word needed)", flush=True)
+                    follow_until = 0.0                             # window used: no closing chime
                 print("heard:", text, flush=True)
                 busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
                 busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
                 follow_until = busy_until + FOLLOW_UP              # then listen for a follow-up without "Jarvis"
-                asyncio.get_running_loop().call_later(max(0.0, busy_until - time.time()), face.state, "listening")
-                asyncio.get_running_loop().call_later(max(0.0, follow_until - time.time()), face.state, "idle")
+                if busy > 0:
+                    window_id = follow_until
+
+                    def open_window():
+                        face.state("listening")
+                        sounds.start()
+
+                    def close_window(wid=window_id):
+                        if follow_until == wid:                   # not taken by a follow-up
+                            face.state("idle")
+                            sounds.stop()
+                    asyncio.get_running_loop().call_later(max(0.0, busy_until - time.time()), open_window)
+                    asyncio.get_running_loop().call_later(max(0.0, follow_until - time.time()), close_window)
                 while not blocks.empty():
                     blocks.get_nowait()
                 rec.Reset()
