@@ -173,10 +173,14 @@ SEE = (
 )
 
 
-def see(question, pictures, people=""):
+def see(question, pictures, people="", owner=""):
     """pictures: list of JPEG bytes. Uses the same local model, which can see images."""
     import base64
-    messages = [{"role": "system", "content": SEE.format(people=people or "nobody recognised")},
+    who = people or "nobody recognised"
+    if owner and owner in who:
+        who += (f". {owner} is the owner you are talking to: if he is in the picture, he is 'you'. "
+                f"Say 'you' or use his name, never 'a man'")
+    messages = [{"role": "system", "content": SEE.format(people=who)},
                 {"role": "user", "content": question,
                  "images": [base64.b64encode(p).decode() for p in pictures]}]
     body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h", "messages": messages,

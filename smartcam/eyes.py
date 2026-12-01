@@ -70,9 +70,13 @@ class EyeToyWatcher(threading.Thread):
     EMPTY = 180.0                       # nobody seen or heard this long = room empty (EyeToy only sees faces
                                         # turned towards it, so this is generous)
 
-    def __init__(self, on_event=None):
+    def __init__(self, on_event=None, feed=None, record_path=None):  # noqa: C901
         super().__init__(daemon=True)
         self.on_event = on_event or (lambda kind, name: None)
+        self.feed = feed                        # feed(picture) about 3 times a second, for the live panel
+        self.record_path = record_path          # mp4 file to record to (CCTV)
+        self._halt = threading.Event()
+        self.recorded = None
         self.frame = None
         self.people = []                # names currently in view ("unknown" for strangers)
         self.status = "starting"
@@ -81,6 +85,10 @@ class EyeToyWatcher(threading.Thread):
         self.occupied = False
         self.boxes = []                 # [(x, y, w, h), name] for the newest picture
         self.last_stranger = 0.0
+
+    def stop(self):
+        """Stops watching: closes the stream, which turns the EyeToy's red light off."""
+        self._halt.set()
 
     def run(self):
         try:
@@ -99,22 +107,49 @@ class EyeToyWatcher(threading.Thread):
             print(self.status, flush=True)
             return
         self.status = "watching"
-        print("Eyes: EyeToy watching the room", flush=True)
-        next_look = 0.0
-        while True:
-            try:
-                frame = cam.poll(0.02)
-            except OSError as e:
-                self.status = f"EyeToy lost: {e}"
-                print(self.status, flush=True)
+        print("Eyes: EyeToy on", flush=True)
+        recorder = None
+        if self.record_path:
+            import eyetoy
+            recorder = eyetoy.Recorder(self.record_path)
+        next_look = next_feed = 0.0
+        try:
+            while not self._halt.is_set():
+                try:
+                    frame = cam.poll(0.02)
+                except OSError as e:
+                    self.status = f"EyeToy lost: {e}"
+                    print(self.status, flush=True)
+                    return
+                if frame is None:
+                    continue
+                self.frame = frame
+                now = time.time()
+                if recorder is not None:
+                    try:
+                        recorder.add(frame, now)
+                    except OSError as e:
+                        print("recording failed:", e, flush=True)
+                        recorder = None
+                if self.feed and now >= next_feed:
+                    next_feed = now + 0.33
+                    try:
+                        self.feed(draw_boxes(enhance(frame), self.boxes))
+                    except Exception:
+                        pass
+                self._look(now, frame, det, rec, camapp, known)
+        finally:
+            if recorder is not None:
+                self.recorded = recorder.stop()
+            cam.close()                          # red light off
+            self.status = "off"
+            print("Eyes: EyeToy off", flush=True)
+
+    def _look(self, now, frame, det, rec, camapp, known):
+        if True:
+            if now < getattr(self, "_next_look", 0.0):
                 return
-            if frame is None:
-                continue
-            self.frame = frame
-            now = time.time()
-            if now < next_look:
-                continue
-            next_look = now + LOOK_EVERY
+            self._next_look = now + LOOK_EVERY
             names, boxes = [], []
             for box, emb in camapp.faces_in(det, rec, enhance(frame)):
                 name = camapp.who(emb, known) or "unknown"
@@ -200,3 +235,20 @@ def annotate(frame):
 def data_url(frame, width=360):
     import base64
     return "data:image/jpeg;base64," + base64.b64encode(jpeg(frame, width)).decode()
+
+
+def eyetoy_picture(timeout=6.0):
+    """Switches the EyeToy on just long enough for one good picture, then off again (red light off). Or None."""
+    w = EyeToyWatcher()
+    w.start()
+    end = time.time() + timeout
+    frame, good = None, 0
+    while time.time() < end and w.is_alive():
+        if w.frame is not None and w.frame is not frame:
+            frame, good = w.frame, good + 1
+            if good >= 6:                        # first frames are dark while exposure settles
+                break
+        time.sleep(0.05)
+    w.stop()
+    w.join(3)
+    return enhance(frame) if frame is not None else None

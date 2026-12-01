@@ -21,6 +21,15 @@ _last = {"state": "idle", "text": "", "at": time.time()}
 STOP = threading.Event()               # set when he clicks the orb: drop whatever Jarvis is doing
 
 
+def feed(image, caption="EyeToy", rec=False):
+    """One live-feed picture (data: URL) for the side panel. Not stored; only sent to open windows."""
+    msg = json.dumps({"feed": image, "caption": caption, "rec": rec})
+    with _lock:
+        for q in list(_clients):
+            if q.qsize() < 3:                   # a slow window skips pictures rather than lagging
+                q.put(msg)
+
+
 def state(name, text="", image=None, caption=""):
     """image: a data: URL to show in the camera pop-up (only sent with this message, not kept)."""
     _last.update(state=name, text=text, at=time.time())

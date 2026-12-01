@@ -191,18 +191,64 @@ def _has_leaving(question):
     return any(w in q for w in ("going out", "heading out", "leaving", "going to", "be back", "bye"))
 
 
+SIGHTINGS = None                       # asyncio queue for watcher events, made by listen()
+
+
+async def start_cctv():
+    """Switches the EyeToy on with recording and the live feed panel. True once pictures are arriving."""
+    global WATCHER
+    if WATCHER is not None and WATCHER.is_alive():
+        return True
+    loop_ = asyncio.get_running_loop()
+    folder = os.path.join(os.path.dirname(HERE), "captures", "cctv")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, time.strftime("cctv_%Y%m%d_%H%M%S.mp4"))
+
+    def feed(picture):
+        face.feed(eyes.data_url(picture, 320), "EyeToy · CCTV", rec=True)
+
+    WATCHER = eyes.EyeToyWatcher(lambda kind, name: loop_.call_soon_threadsafe(SIGHTINGS.put_nowait, (kind, name)),
+                                 feed=feed, record_path=path)
+    WATCHER.start()
+    for _ in range(60):                       # up to 6 s for the first picture
+        await asyncio.sleep(0.1)
+        if WATCHER.frame is not None:
+            print(f"  CCTV: recording to {path}", flush=True)
+            return True
+        if not WATCHER.is_alive():
+            break
+    WATCHER.stop()
+    WATCHER = None
+    return False
+
+
+def stop_cctv():
+    """EyeToy off (red light off), recording finished. Returns the video path or None."""
+    global WATCHER
+    if WATCHER is None:
+        return None
+    WATCHER.stop()
+    WATCHER.join(4)
+    rec = WATCHER.recorded
+    WATCHER = None
+    return rec[0] if rec else None
+
+
 def end_guard():
     """Stops CCTV mode. Returns a report line if anything happened while he was out."""
     if not GUARD["on"]:
         return ""
     GUARD["on"] = False
+    video = stop_cctv()
+    if video:
+        print(f"  CCTV: video saved to {video}", flush=True)
     n = GUARD["visitors"]
     print(f"  CCTV: stopped, {n} visit(s)", flush=True)
     if not n:
         return "Nobody came in while you were out, sir."
     folder = os.path.join(os.path.dirname(HERE), "captures", "cctv")
     return (f"While you were out, someone I don't recognise came in {'once' if n == 1 else f'{n} times'}. "
-            f"I saved the photos, sir.") if folder else ""
+            f"I saved the photos and the video, sir.") if folder else ""
 
 
 async def run_command(fx, cmd):
@@ -216,7 +262,7 @@ async def run_command(fx, cmd):
         ok = await fx.on()
         return cmd.reply if ok else "Saved as the default, sir, but I can't reach the lights right now."
     if cmd.action == "guard_on":
-        if WATCHER is None or WATCHER.status != "watching":
+        if not await start_cctv():
             return "I can't watch the room, sir. The EyeToy isn't giving me a picture."
         GUARD.update(on=True, since=time.time(), visitors=0, photos=[])
         print("  CCTV: watching the room", flush=True)
@@ -451,38 +497,47 @@ ACTION_TO_COMMAND = {"lights_off": "off", "lights_on": "on", "colour": "colour",
 
 
 async def look(fx, which, question):
-    """Takes pictures (EyeToy for the room, laptop camera for close up) and asks the vision model."""
+    """Takes pictures and asks the vision model. Uses BOTH cameras: the EyeToy (switched on only for this picture,
+    unless CCTV already has it on) and the laptop camera, taken at the same time."""
+    face.state("thinking", question)
+    want_eyetoy = which in ("room", "both", "close")
+    want_laptop = which in ("close", "both", "room")
+    tasks = []
+    if want_eyetoy:
+        if WATCHER is not None and WATCHER.is_alive() and WATCHER.frame is not None:
+            async def from_cctv():
+                return WATCHER.picture()
+            tasks.append(("eyetoy", from_cctv()))
+        else:
+            tasks.append(("eyetoy", asyncio.to_thread(eyes.eyetoy_picture)))
+    if want_laptop:
+        tasks.append(("laptop", asyncio.to_thread(eyes.laptop_picture)))
+    results = await asyncio.gather(*(t for _, t in tasks), return_exceptions=True)
     pics, used = [], []
-    if which in ("room", "both") and WATCHER is not None and WATCHER.frame is not None:
-        pics.append(WATCHER.picture()); used.append("eyetoy")
-    if which in ("close", "both") or not pics:
-        frame = await asyncio.to_thread(eyes.laptop_picture)
-        if frame is not None:
-            pics.append(frame); used.append("laptop")
+    for (tag, _), frame in zip(tasks, results):
+        if frame is not None and not isinstance(frame, Exception):
+            pics.append(frame); used.append(tag)
     if not pics:
         return "I can't see anything, sir. Neither camera is giving me a picture."
-    shown = []
-    for frame, tag in zip(pics, used):
-        boxed, _ = await asyncio.to_thread(eyes.annotate, frame)
+    names = []
+    for i, (frame, tag) in enumerate(zip(pics, used)):
+        boxed, found = await asyncio.to_thread(eyes.annotate, frame)
+        names += found
         eyes.save(boxed, tag)
-        shown.append((boxed, tag))
-    for boxed, tag in shown:                          # the camera pop-up on his face
         face.state("thinking", question, image=eyes.data_url(boxed),
                    caption="EyeToy" if tag == "eyetoy" else "Laptop camera")
-    people = ", ".join(sorted(set(WATCHER.people))) if WATCHER is not None else ""
-    if which == "room" and WATCHER is not None and WATCHER.status == "watching" and "who" in question.lower():
-        known = [p for p in WATCHER.people if p != "unknown"]
-        strangers = WATCHER.people.count("unknown")
-        if not WATCHER.people:
-            pass                                          # let the model look; faces may be turned away
-        else:
-            bits = known + ([f"{strangers} person I don't recognise" if strangers == 1 else
-                             f"{strangers} people I don't recognise"] if strangers else [])
-            return "I can see " + " and ".join(bits) + ", sir."
+    known = sorted({n for n in names if n != "unknown"})
+    strangers = max([0] + [names.count("unknown")])
+    if "who" in question.lower() and names:
+        bits = [("you, sir" if n == OWNER else n) for n in known]
+        if strangers:
+            bits.append("one person I don't recognise" if strangers == 1 else f"{strangers} people I don't recognise")
+        return "I can see " + " and ".join(bits) + "."
+    people = ", ".join(known + (["someone not recognised"] if strangers else []))
     t = time.time()
     width = 256 if len(pics) == 1 else 224          # small pictures: 5 s instead of 26 s, same answer
-    reply = await asyncio.to_thread(brain.see, question, [eyes.jpeg(p, width) for p in pics], people)
-    print(f"  looked with {'+'.join(used)} in {time.time() - t:.1f} s", flush=True)
+    reply = await asyncio.to_thread(brain.see, question, [eyes.jpeg(p, width) for p in pics], people, OWNER)
+    print(f"  looked with {'+'.join(used)} in {time.time() - t:.1f} s (saw: {people or 'no faces'})", flush=True)
     return reply
 
 
@@ -552,10 +607,8 @@ async def listen():
                 await answer_question(fx, "Jarvis, " + q)
     asyncio.create_task(injected_questions())
     global WATCHER
-    loop_ = asyncio.get_running_loop()
-    arrivals = asyncio.Queue()
-    WATCHER = eyes.EyeToyWatcher(lambda kind, name: loop_.call_soon_threadsafe(arrivals.put_nowait, (kind, name)))
-    WATCHER.start()
+    global SIGHTINGS
+    arrivals = SIGHTINGS = asyncio.Queue()    # the EyeToy stays OFF (no red light) until CCTV or a camera question
 
     async def on_sight():
         """Greets a known person by name when they walk in; fades the lights out when the room empties."""

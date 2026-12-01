@@ -94,6 +94,20 @@
   .cam .tag { display: flex; justify-content: space-between; padding: 9px 12px; font-family: 'JetBrains Mono', monospace;
     font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--cyan); }
   .cam .tag span:last-child { color: var(--faint); }
+  .live { position: fixed; left: clamp(16px, 3vw, 40px); bottom: clamp(16px, 4vh, 40px); width: min(320px, 30vw);
+    border-radius: 16px; overflow: hidden; background: rgba(10,16,28,.82); border: 1px solid rgba(94,234,212,.35);
+    box-shadow: 0 18px 60px rgba(0,0,0,.55); opacity: 0; transform: translateY(12px);
+    transition: opacity .35s var(--ease-out), transform .35s var(--ease-out); pointer-events: none; }
+  .live.show { opacity: 1; transform: none; }
+  .live #livePic { aspect-ratio: 4 / 3; background: #000; }
+  .live #livePic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .live .tag { display: flex; align-items: center; gap: 8px; padding: 9px 12px; font-family: 'JetBrains Mono', monospace;
+    font-size: 12px; letter-spacing: .16em; text-transform: uppercase; color: var(--teal); }
+  .live .rec { margin-left: auto; display: none; align-items: center; gap: 6px; color: #fca5a5; }
+  .live.recording .rec { display: inline-flex; }
+  .live .rec i { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; animation: blink 1.4s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  @media (max-width: 600px) { .live { width: min(220px, 46vw); } }
   .stopped { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font-family: 'JetBrains Mono', monospace;
     font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--faint); opacity: 0; transition: opacity .3s; pointer-events: none; }
   .stopped.show { opacity: 1; }
@@ -123,6 +137,7 @@
 <div class="offline">Jarvis is not running</div>
 <div class="cam" id="cam"><div id="camPic"></div><div class="tag"><span id="camCap">Camera</span><span id="camTime"></span></div></div>
 <div class="stopped" id="stopped">Stopped</div>
+<div class="live" id="live"><div id="livePic"></div><div class="tag"><span id="liveCap">Live</span><span class="rec"><i></i>Rec</span></div></div>
 <script src="orb.js"></script>
 <script>
 (function () {
@@ -174,7 +189,22 @@
     st.classList.add('show');
     setTimeout(function () { st.classList.remove('show'); }, 1500);
   });
+  var live = document.getElementById('live'), liveTimer;
+  function showFeed(msg) {
+    var img = document.getElementById('liveImg');
+    if (!img) {
+      img = new Image(); img.id = 'liveImg'; img.alt = 'Live camera feed';
+      document.getElementById('livePic').appendChild(img);
+    }
+    img.src = msg.feed;
+    document.getElementById('liveCap').textContent = msg.caption || 'Live';
+    live.classList.toggle('recording', !!msg.rec);
+    live.classList.add('show');
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(function () { live.classList.remove('show'); }, 2500);   // feed stopped: camera is off
+  }
   function show(msg) {
+    if (msg.feed) { showFeed(msg); return; }
     if (msg.image) showCamera(msg);
     state = msg.state in LABEL ? msg.state : 'idle';
     orb.set(state);
