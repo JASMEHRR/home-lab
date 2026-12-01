@@ -32,6 +32,22 @@ BUILTIN = {"ocean": "Ocean", "oceanic": "Ocean", "aurora": "Aurora", "rainbow": 
            "spring": "Spring", "icicle": "Icicle"}
 
 
+def default():
+    """His chosen everyday colour and brightness (JARVIS_DEFAULT in .env, e.g. "purple,100")."""
+    raw = lights.read_env().get("JARVIS_DEFAULT", "purple,100")
+    name, _, level = raw.partition(",")
+    name = name.strip() if name.strip() in COLOURS or name.strip() in WHITES else "purple"
+    try:
+        level = max(5, min(100, int(level)))
+    except ValueError:
+        level = 100
+    return name, level
+
+
+def set_default(name, level):
+    lights.save_env_value("JARVIS_DEFAULT", f"{name},{level}")
+
+
 def _clamp(v, lo=1, hi=100):
     return max(lo, min(hi, int(round(v))))
 
@@ -124,12 +140,12 @@ class Effects:
         return self.dev is not None
 
     async def on(self):
+        """Lights on in his default colour and brightness."""
         if not await self.ensure():
             return False
-        self._stop()
-        await self._send(*self.colour, bri=self.brightness, fade=1200)
-        self.is_on, self.mode = True, "on"
-        return self.dev is not None
+        name, level = default()
+        self.brightness = level
+        return await self.colour_named(name)
 
     async def colour_named(self, name):
         if not await self.ensure():
@@ -171,20 +187,26 @@ class Effects:
         await self._bri(high, fade=400)
 
     async def talk(self, seconds, wait=0.0):
-        """While Jarvis speaks: slow cyan breathing for the length of the reply, then back to what was on before."""
-        if not await self.ensure():
+        """While Jarvis speaks: keep the current colour and dip gently (100% -> 75% -> 100%) on a slow breath.
+        Lights that are off stay off; built-in effects and music mode are left alone."""
+        if not await self.ensure() or not self.is_on or self.effect_on or self.mode == "music":
             return
-        before = self.snapshot()
+        top = self.brightness
+        low = max(10, int(top * 0.75))
 
         async def go():
-            await self._send(*JARVIS, bri=30, fade=300)
             await asyncio.sleep(wait)
-            await self.breathe(seconds, JARVIS, low=35, high=100, period=1.4)
+            end = time.time() + seconds
+            down = True
+            while time.time() < end:
+                await self._bri(low if down else top, fade=1300)
+                down = not down
+                await asyncio.sleep(1.3)
+            await self._bri(top, fade=800)
         try:
             await self._run(go())
         except asyncio.CancelledError:
-            return                                  # a command took over the strip mid-reply
-        await self.restore(before)
+            pass
 
     def snapshot(self):
         return (self.mode, self.colour, self.brightness, self.is_on)
@@ -205,29 +227,17 @@ class Effects:
             self.mode, self.is_on = mode, True
 
     async def thinking(self):
-        """While the model thinks: a slow, low violet breathing (like the orb's thinking colour)."""
-        if not await self.ensure(timeout=2):
-            return
-
-        async def go():
-            await self._send(*COLOURS["violet"], bri=15, fade=400)
-            up = True
-            while True:
-                await self._bri(40 if up else 15, fade=900)
-                up = not up
-                await asyncio.sleep(0.9)
-        self._run(go())
+        """No light change while he thinks (he asked for calmer lights)."""
+        return
 
     async def welcome(self):
-        """Walking in / "I'm back": a soft fade out and back up in Jarvis cyan. Ends any mode, music included."""
+        """Walking in / "I'm back": a soft fade out and back up in his default colour. Ends any mode, music included."""
         if not await self.ensure():
             return False
         self._stop()
         await self._send(on=False, fade=600)
         await asyncio.sleep(0.8)
-        await self._send(*JARVIS, bri=100, fade=1500)
-        self.is_on, self.mode, self.colour = True, "on", JARVIS
-        return self.dev is not None
+        return await self.on()                        # soft fade back up in his default colour
 
     # ------------------------------------------------------------ modes
     async def mode_named(self, name):

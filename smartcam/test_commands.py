@@ -79,3 +79,10 @@ def test_looking():
     assert act("who is in the room") == ("look", "room")
     assert act("what do you see") == ("look", "both")
     assert act("how do I look") == ("look", "close")
+
+
+def test_default_and_long_talk():
+    assert act("make purple the default colour") == ("default", ("purple", 100))
+    assert act("default lights blue at 60") == ("default", ("blue", 60))
+    assert parse("and also add an icon to it that is the orb and also add the same icon to ascend while you are at it please") is None
+    assert act("now it turned on music mode for no reason") is None

@@ -29,6 +29,8 @@ def _has(t, *words):
 
 
 def parse(text):
+    if len(text.split()) > 16:          # long talk is not a quick command; the model decides (and is checked)
+        return None
     t = " " + re.sub(r"[^a-z0-9% ]", " ", text.lower()) + " "
     t = re.sub(r"\s+", " ", t)
     lightish = _has(t, "light", "lights", "lamp", "strip", "led", "leds", "room") or _has(t, "mode")
@@ -42,10 +44,19 @@ def parse(text):
 
     # music mode (not when just talking about it: "why is it still on music mode")
     talking_about = _has(t, "still", "why", "connected", "stuck", "is it", "was")
-    if not talking_about and _has(t, "music mode", "music sync", "sync to music", "dance to", "party to the music"):
+    if not talking_about and re.match(r"^ ((please|can you|turn on|start|switch to|go to|put on|enable) )*(music mode|music sync|sync to (the )?music|dance to)", t) \
+            or re.match(r"^ (stop|end|turn off|disable) music mode", t):
         if _has(t, "stop", "off", "end", "disable"):
             return Command("music_off", reply="Music mode off.")
         return Command("music_on", reply="Music mode on. Play something.")
+
+    # default colour ("make purple the default colour", "default lights purple at 100")
+    if _has(t, "default", "usual", "always"):
+        for name in sorted(list(WHITES) + list(COLOURS), key=len, reverse=True):
+            if _has(t, name):
+                m = re.search(r"\b(\d{1,3})\b", t)
+                level = max(5, min(100, int(m.group(1)))) if m else 100
+                return Command("default", (name, level), reply=f"{name.capitalize()} at {level} percent is now the default, sir.")
 
     # off / on
     if re.search(r"\b(turn|switch|shut|put) (the |our |my |all )?(lights?|lamp|strip|leds?) (off|of)\b", t) or \

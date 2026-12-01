@@ -77,10 +77,17 @@ async def greet(fx, name="sir"):
     return await speak(fx, line, effect=False)
 
 
+WAKE_PREFIX = {"hey", "ok", "okay", "yo", "hi", "hello", "[unk]"}
+
+
 def is_wake(result):
-    """True if a finished phrase contains a confident "jarvis"."""
-    return any(w.get("word") == "jarvis" and w.get("conf", 0) >= WAKE_CONFIDENCE
-               for w in result.get("result", []))
+    """True only when a confident "jarvis" STARTS the phrase ("Jarvis, ...", "Hey Jarvis ...").
+    "Jarvis" in the middle of a sentence (talking about him, dictating) never wakes him."""
+    words = result.get("result", [])
+    for i, w in enumerate(words[:3]):
+        if w.get("word") == "jarvis" and w.get("conf", 0) >= WAKE_CONFIDENCE:
+            return all(x.get("word") in WAKE_PREFIX for x in words[:i])
+    return False
 
 
 def speech_seconds(line):
@@ -178,6 +185,11 @@ async def run_command(fx, cmd):
     global MUSIC
     if cmd.action == "time":
         return cmd.reply
+    if cmd.action == "default":
+        name, level = cmd.arg
+        effects.set_default(name, level)
+        ok = await fx.on()
+        return cmd.reply if ok else "Saved as the default, sir, but I can't reach the lights right now."
     if cmd.action == "look":
         return await look(fx, cmd.arg, getattr(cmd, "question", "") or "What do you see?")
     if cmd.action in ("media", "volume", "open", "search", "youtube"):
@@ -226,8 +238,9 @@ async def speak(fx, line, effect=True):
 
 
 GREETING_WORDS = {"i'm back", "im back", "i am back", "i'm home", "i am home", "back", "home", ""}
-QUESTION_SILENCE = 0.6                 # stop recording the question after this much quiet
-QUESTION_MAX = 8.0                     # never record longer than this
+QUESTION_SILENCE = 1.1                 # stop recording the question after this much quiet
+FOLLOW_UP = 7.0                        # seconds after he finishes talking that you can just carry on
+QUESTION_MAX = 12.0                     # never record longer than this
 
 
 TARGET_LEVEL = 3000                    # speech loudness the recognisers like (int16 RMS)
@@ -345,16 +358,37 @@ async def answer_question(fx, heard, t0=None):
         action, arg, reply = "none", "", "Sorry, sir, my thinking module is offline."
     fx._stop()
     print(f"  model: {action} {arg!r} in {time.time() - t1:.1f} s", flush=True)
+    if action != "none" and not asked_for(action, question):
+        print(f"  ignored {action}: not clearly asked for", flush=True)
+        action, reply = "none", reply if reply and "mode" not in reply.lower() else "Sorry, sir, say that again?"
     if action != "none":
         result = await do_action(fx, action, arg, question)
         if result:                                   # only report what really happened
             reply = result if (result.startswith("I can't") or action == "look") else reply
         print(f"  did {action} {arg} in {time.time() - t0:.1f} s since you stopped", flush=True)
         return await speak(fx, reply, effect=False)
-    if fx.strip is not None and not music_running():
-        await fx.restore(before)
     print(f"  answer in {time.time() - t1:.1f} s, {time.time() - t0:.1f} s since you stopped", flush=True)
     return await speak(fx, reply, effect=not music_running())
+
+
+ACTION_HINTS = {
+    "lights_off": ("light", "lamp", "dark", "off"), "lights_on": ("light", "lamp", "on"),
+    "colour": ("colour", "color", "light", "make it", "turn it") + tuple(effects.COLOURS) + tuple(effects.WHITES),
+    "mode": ("mode", "effect", "light", "mood", "vibe", "feel") + tuple(effects.MODES),
+    "brightness": ("bright", "dim", "percent", "%"), "brighter": ("bright", "light"), "dimmer": ("dim", "dark", "light"),
+    "music_mode_on": ("music mode", "sync", "react to", "dance"), "music_mode_off": ("music mode", "sync", "stop"),
+    "media": ("play", "pause", "song", "music", "track", "next", "skip", "previous", "resume", "stop"),
+    "volume": ("volume", "loud", "quiet", "mute", "sound", "turn it up", "turn it down"),
+    "open": ("open", "launch", "start", "go to"), "search": ("search", "google", "look up", "find"),
+    "youtube": ("youtube", "play", "watch"), "look": ("see", "look", "holding", "who", "wearing", "this"),
+    "time": ("time",),
+}
+
+
+def asked_for(action, question):
+    """The model may only act when the words point at that kind of action (stops stray actions from chatter)."""
+    q = question.lower()
+    return any(h in q for h in ACTION_HINTS.get(action, ()))
 
 
 ACTION_TO_COMMAND = {"lights_off": "off", "lights_on": "on", "colour": "colour", "mode": "mode",
@@ -503,7 +537,7 @@ async def listen():
                 os._exit(0)
     asyncio.create_task(stop_when_window_closes())
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
-        busy_until, phrase, noise = 0.0, bytearray(), 300.0
+        busy_until, follow_until, phrase, noise = 0.0, 0.0, bytearray(), 300.0
         agc = AutoGain()
         while True:
             data = await blocks.get()
@@ -522,10 +556,17 @@ async def listen():
             said, phrase = bytes(phrase), bytearray()
             if text and text != "[unk]":
                 print("  hearing:", text, flush=True)
-            if is_wake(result) and time.time() > busy_until:
+            follow_up = (text and text != "[unk]" and busy_until < time.time() < follow_until
+                         and len([w for w in result.get("result", []) if w.get("conf", 0) > 0.6]) >= 2)
+            if (is_wake(result) or follow_up) and time.time() > busy_until:
+                if follow_up and not is_wake(result):
+                    print("  follow-up (no wake word needed)", flush=True)
                 print("heard:", text, flush=True)
                 busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
                 busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
+                follow_until = busy_until + FOLLOW_UP              # then listen for a follow-up without "Jarvis"
+                asyncio.get_running_loop().call_later(max(0.0, busy_until - time.time()), face.state, "listening")
+                asyncio.get_running_loop().call_later(max(0.0, follow_until - time.time()), face.state, "idle")
                 while not blocks.empty():
                     blocks.get_nowait()
                 rec.Reset()
