@@ -375,6 +375,23 @@ def said_more_after_wake(result):
     return len(rest) >= 2
 
 
+def quick_command(result):
+    """If the wake-word engine already heard a clear, simple command after "Jarvis" (every word confident),
+    returns that text so it can run at once. Anything unclear or not a simple command returns ""."""
+    words = result.get("result", [])
+    names = [w.get("word") for w in words]
+    if "jarvis" not in names:
+        return ""
+    rest = words[names.index("jarvis") + 1:]
+    if not rest or any(w.get("word") == "[unk]" or w.get("conf", 0) < 0.9 for w in rest):
+        return ""
+    text = " ".join(w["word"] for w in rest)
+    cmd = commands.parse(text)
+    quick_actions = ("welcome", "off", "on", "brighter", "dimmer", "music_on", "music_off", "media", "volume",
+                     "time", "guard_on", "guard_off")
+    return text if cmd and cmd.action in quick_actions else ""
+
+
 async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
     """Records the rest of the question (unless it was all said in one breath), transcribes it,
     then runs a command or asks the model. Returns seconds the Echo will be busy."""
@@ -714,7 +731,12 @@ async def listen():
                     print("  follow-up (no wake word needed)", flush=True)
                     follow_until = 0.0                             # window used: no closing chime
                 print("heard:", text, flush=True)
-                busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
+                quick = quick_command(result)
+                if quick:                                  # clear simple command: act now, skip the slow transcription
+                    print(f"  quick: {quick!r} (no second transcription)", flush=True)
+                    busy = await answer_question(fx, "Jarvis, " + quick)
+                else:
+                    busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
                 busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
                 follow_until = busy_until + FOLLOW_UP              # then listen for a follow-up without "Jarvis"
                 if busy > 0:

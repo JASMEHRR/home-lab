@@ -193,18 +193,27 @@ class Effects:
         if not await self.ensure():
             return
         await self.refresh()
-        if not self.is_on or self.effect_on or self.mode == "music":
+        if self.effect_on or self.mode == "music":
             return
+        was_off = not self.is_on
+        if was_off:                                    # lights come on while he speaks, off again after
+            name, level = default()
+            self.brightness = level
+            await self.colour_named(name)
         top = self.brightness
-        levels = [max(8, int(top * f)) for f in (0.35, 0.55, 0.75, 0.9, 1.0)]
+        levels = [max(8, int(top * f)) for f in (0.3, 0.5, 0.7, 0.85, 1.0)]
 
         async def go():
             await asyncio.sleep(wait)
             end = time.time() + seconds
             while time.time() < end:
-                await self._bri(random.choice(levels), fade=60)        # tiny fade: lively, not harsh
-                await asyncio.sleep(random.uniform(0.11, 0.2))
-            await self._bri(top, fade=500)
+                await self._bri(random.choice(levels), fade=40)        # tiny fade: lively, not harsh
+                await asyncio.sleep(random.uniform(0.08, 0.14))        # faster, about as quick as the strip allows
+            await self._bri(top, fade=400)
+            if was_off:
+                await asyncio.sleep(0.4)
+                await self._send(on=False, fade=800)
+                self.is_on, self.mode = False, "off"
         try:
             await self._run(go())
         except asyncio.CancelledError:
