@@ -78,7 +78,7 @@ async def greet(fx, name="sir"):
     line = random.choice(lines)
     if name != "sir":
         line = line.replace("sir", name)
-    return await speak(fx, line, effect=False)
+    return await speak(fx, line, effect=True)
 
 
 WAKE_PREFIX = {"hey", "ok", "okay", "yo", "hi", "hello", "[unk]"}
