@@ -40,6 +40,18 @@ def enhance(frame):
     return out
 
 
+def looks_corrupt(frame):
+    """The EyeToy sometimes delivers a garbled picture (pink/green stripes). True for those."""
+    small = cv2.resize(frame, (64, 48))
+    b, g, r = small[..., 0].astype(int), small[..., 1].astype(int), small[..., 2].astype(int)
+    magenta = ((r > 150) & (b > 150) & (g < 100)).mean()
+    stripes = np.abs(np.diff(small.astype(int), axis=1)).mean()      # vertical striping = huge column jumps
+    return magenta > 0.30 or (magenta > 0.15 and stripes > 45)
+
+
+SEGMENT = 60.0                          # CCTV video is saved in 1-minute files, so a crash loses at most a minute
+
+
 def jpeg(frame, width=640):
     h, w = frame.shape[:2]
     if w > width:
@@ -108,10 +120,16 @@ class EyeToyWatcher(threading.Thread):
             return
         self.status = "watching"
         print("Eyes: EyeToy on", flush=True)
-        recorder = None
+        import eyetoy
+        recorder, part, self.recorded_files = None, 0, []
+
+        def new_recorder():
+            nonlocal part
+            part += 1
+            return eyetoy.Recorder(f"{self.record_path}_part{part:02d}.mp4")
         if self.record_path:
-            import eyetoy
-            recorder = eyetoy.Recorder(self.record_path)
+            recorder = new_recorder()
+        bad_run = 0
         next_look = next_feed = 0.0
         try:
             while not self._halt.is_set():
@@ -123,11 +141,24 @@ class EyeToyWatcher(threading.Thread):
                     return
                 if frame is None:
                     continue
+                if looks_corrupt(frame):                 # garbled picture: skip it, restart the stream if it keeps up
+                    bad_run += 1
+                    if bad_run >= 15:
+                        print("EyeToy picture garbled, restarting the stream", flush=True)
+                        cam.close()
+                        time.sleep(1)
+                        cam = engine.SideCamera(usb1.USBContext())
+                        bad_run = 0
+                    continue
+                bad_run = 0
                 self.frame = frame
                 now = time.time()
                 if recorder is not None:
                     try:
                         recorder.add(frame, now)
+                        if recorder.seconds(now) >= SEGMENT:        # close this minute's file (playable now)
+                            self.recorded_files.append(recorder.stop()[0])
+                            recorder = new_recorder()
                     except OSError as e:
                         print("recording failed:", e, flush=True)
                         recorder = None
@@ -140,7 +171,12 @@ class EyeToyWatcher(threading.Thread):
                 self._look(now, frame, det, rec, camapp, known)
         finally:
             if recorder is not None:
-                self.recorded = recorder.stop()
+                path, frames = recorder.stop()
+                if frames:
+                    self.recorded_files.append(path)
+                elif os.path.exists(path):
+                    os.remove(path)
+            self.recorded = (self.recorded_files[-1], len(self.recorded_files)) if getattr(self, "recorded_files", None) else None
             cam.close()                          # red light off
             self.status = "off"
             print("Eyes: EyeToy off", flush=True)

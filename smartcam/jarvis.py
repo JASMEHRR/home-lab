@@ -203,7 +203,7 @@ async def start_cctv():
     loop_ = asyncio.get_running_loop()
     folder = os.path.join(os.path.dirname(HERE), "captures", "cctv")
     os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, time.strftime("cctv_%Y%m%d_%H%M%S.mp4"))
+    path = os.path.join(folder, time.strftime("cctv_%Y%m%d_%H%M%S"))          # + _partNN.mp4, one per minute
 
     def feed(picture):
         face.feed(eyes.data_url(picture, 320), "EyeToy · CCTV", rec=True)
@@ -214,7 +214,7 @@ async def start_cctv():
     for _ in range(60):                       # up to 6 s for the first picture
         await asyncio.sleep(0.1)
         if WATCHER.frame is not None:
-            print(f"  CCTV: recording to {path}", flush=True)
+            print(f"  CCTV: recording to {path}_partNN.mp4 (one file a minute)", flush=True)
             return True
         if not WATCHER.is_alive():
             break
@@ -245,11 +245,12 @@ def end_guard():
         print(f"  CCTV: video saved to {video}", flush=True)
     n = GUARD["visitors"]
     print(f"  CCTV: stopped, {n} visit(s)", flush=True)
+    where = " The recording is in the C C T V folder, under captures."
     if not n:
-        return "Nobody came in while you were out, sir."
+        return "Nobody came in while you were out, sir." + where
     folder = os.path.join(os.path.dirname(HERE), "captures", "cctv")
     return (f"While you were out, someone I don't recognise came in {'once' if n == 1 else f'{n} times'}. "
-            f"I saved the photos and the video, sir.") if folder else ""
+            f"I saved the photos and the video, sir. They are in the C C T V folder, under captures.") if folder else ""
 
 
 async def run_command(fx, cmd):
@@ -579,6 +580,8 @@ async def do_action(fx, action, arg, question=""):
 
 async def listen():
     SetLogLevel(-1)
+    face.start()                         # window first, so the click shows something straight away
+    face.state("thinking", "Starting up. Loading my ears and brain, about a minute.")
     print("Loading speech and thinking models...", flush=True)
     await asyncio.to_thread(brain.load_whisper)
     await asyncio.to_thread(brain.start_ollama)
@@ -595,7 +598,7 @@ async def listen():
         await fx.music_on()
     elif START_MODE in effects.MODES:
         await fx.mode_named(START_MODE)
-    face.start()
+    face.state("idle", "Ready. Say Jarvis.")
     bridge.start()
 
     async def injected_questions():
@@ -676,6 +679,8 @@ async def listen():
             await asyncio.sleep(0.5)
             if face.window_closed():
                 print("Face window closed (or never opened): Jarvis switching off.", flush=True)
+                if WATCHER is not None:
+                    await asyncio.to_thread(stop_cctv)     # finish the video file and turn the EyeToy off
                 os._exit(0)
     asyncio.create_task(stop_when_window_closes())
     with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
@@ -700,7 +705,11 @@ async def listen():
                 print("  hearing:", text, flush=True)
             follow_up = (text and text != "[unk]" and busy_until < time.time() < follow_until
                          and len([w for w in result.get("result", []) if w.get("conf", 0) > 0.6]) >= 2)
-            if (is_wake(result) or follow_up) and time.time() > busy_until:
+            back_home = GUARD["on"] and any(p in f" {text} " for p in (" i'm back ", " i am back ", " im back ", " i'm home "))
+            if back_home and not is_wake(result):
+                print("  CCTV: heard 'I'm back' (no wake word needed while watching)", flush=True)
+                said = said                                    # the phrase itself is the request
+            if (is_wake(result) or follow_up or back_home) and time.time() > busy_until:
                 if follow_up and not is_wake(result):
                     print("  follow-up (no wake word needed)", flush=True)
                     follow_until = 0.0                             # window used: no closing chime

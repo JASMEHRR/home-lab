@@ -22,8 +22,20 @@ def running():
         return s.connect_ex(("127.0.0.1", 8770)) == 0
 
 
-if running():
-    subprocess.Popen([CHROME, f"--app={URL}", "--new-window"])
+def wait_and_open(seconds=180):
+    import time
+    for _ in range(int(seconds * 2)):
+        if running():
+            subprocess.Popen([CHROME, f"--app={URL}", "--new-window"])
+            return
+        time.sleep(0.5)
+
+
+# Only one Jarvis, ever: a second click (even while the first is still loading) just opens his window.
+import ctypes  # noqa: E402
+_mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\JarvisSingleInstance")
+if ctypes.windll.kernel32.GetLastError() == 183:          # ERROR_ALREADY_EXISTS: Jarvis is already starting/running
+    wait_and_open()
     sys.exit()
 
 sys.path.insert(0, LIBS)
