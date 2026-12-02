@@ -168,6 +168,7 @@ def speak_on_laptop(line):
 
 
 MUSIC = None
+SPOKEN = []                            # (time, line) of what Jarvis said recently, to ignore his own voice
 OWNER = "JasMehr"                      # the person the room belongs to (his learned face name)
 GUARD = {"on": False, "since": 0.0, "visitors": 0, "photos": []}
 LEAVE_TIME = 10.0                      # after "watch the room", this long to leave before anything counts
@@ -314,6 +315,8 @@ async def speak(fx, line, effect=True):
         print("  stopped from the orb, not speaking", flush=True)
         face.state("idle", "Stopped.")
         return 0.0
+    SPOKEN.append((time.time(), line))
+    del SPOKEN[:-5]
     on_echo = await asyncio.to_thread(echo.say_now, line)
     print(f"Jarvis: {line}  (echo {'sent' if on_echo else 'failed'} in {time.time() - t0:.1f} s)", flush=True)
     face.state("speaking", line)
@@ -415,6 +418,22 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
     return await answer_question(fx, heard, t0)
 
 
+def own_voice(heard, window=40.0):
+    """True if what the mic caught is just the Echo repeating what Jarvis said a moment ago."""
+    import difflib
+    h = " ".join(heard.lower().replace("jarvis", "").split()).strip(" .,!?")
+    if len(h) < 4:
+        return False
+    now = time.time()
+    for when, line in SPOKEN:
+        if now - when > window:
+            continue
+        l = " ".join(line.lower().split()).strip(" .,!?")
+        if difflib.SequenceMatcher(None, h, l).ratio() > 0.6 or (len(h) > 12 and h in l):
+            return True
+    return False
+
+
 def rubbish(text):
     """Nothing worth sending: no real words (silence, a cough, a single letter)."""
     letters = [c for c in text if c.isalpha()]
@@ -424,6 +443,10 @@ def rubbish(text):
 async def answer_question(fx, heard, t0=None):
     """Everything after transcription: greeting, instant commands, then JARVIS (bridge) or the local model."""
     t0 = t0 or time.time()
+    if own_voice(heard):
+        print(f"  ignored: that was the Echo repeating Jarvis ({heard!r})", flush=True)
+        face.state("idle")
+        return 0.0
     question = brain.after_wake_word(heard)
     face.STOP.clear()                                    # a new question: forget any earlier stop click
     face.state("thinking", heard)
@@ -737,7 +760,7 @@ async def listen():
                     busy = await answer_question(fx, "Jarvis, " + quick)
                 else:
                     busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
-                busy_until = time.time() + busy + 1.0          # ignore the Echo's own voice
+                busy_until = time.time() + busy + 2.5          # ignore the Echo's own voice (its delay varies)
                 follow_until = busy_until + FOLLOW_UP              # then listen for a follow-up without "Jarvis"
                 if busy > 0:
                     window_id = follow_until

@@ -20,7 +20,21 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")   # the whisper model is already do
 OLLAMA = "http://127.0.0.1:11434"
 OLLAMA_EXE = os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
 LLM = "qwen3.5:4b"                    # qwen3:4b ignores think=false and reads out its reasoning
-WHISPER = "base"                      # already downloaded; small enough to run on the CPU in well under a second
+def _pick_whisper():
+    """small.en (English-only, much more accurate) once it is downloaded; base until then."""
+    import glob
+    cache = os.path.join(os.path.expanduser("~"), ".cache", "huggingface", "hub")
+    done = glob.glob(os.path.join(cache, "models--Systran--faster-whisper-small.en", "snapshots", "*", "model.bin"))
+    if done and os.path.getsize(done[0]) > 200_000_000:      # the full model, not a half-finished download
+        return "small.en"
+    return "base"
+
+
+WHISPER = os.environ.get("JARVIS_WHISPER") or _pick_whisper()
+# Words he uses that a general model gets wrong; given to whisper as hints.
+VOCAB = ("Jarvis, JasMehr, lights on, lights off, ocean mode, aurora, rainbow, sunset, sunrise, music mode, CCTV, "
+         "watch the room, I'm back, I'm going out, brightness, purple, cyan, teal, Echo, Alexa, Spotify, YouTube, "
+         "Ascend, did someone come in, who came in")
 IST = timezone(timedelta(hours=5, minutes=30))
 MAX_ANSWER_CHARS = 300                # about 20 s of speech; Voice Monkey allows 2,500
 HISTORY_TURNS = 4                     # remembers the last few exchanges so follow-ups make sense
@@ -71,8 +85,9 @@ def load_whisper():
 def transcribe(pcm16):
     """pcm16: raw 16 kHz mono int16 bytes. Returns the text."""
     audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768
-    segments, _ = load_whisper().transcribe(audio, language="en", beam_size=1, vad_filter=False,
-                                            without_timestamps=True, initial_prompt="Jarvis,")
+    segments, _ = load_whisper().transcribe(
+        audio, language="en", beam_size=3, best_of=3, vad_filter=False, without_timestamps=True,
+        condition_on_previous_text=False, initial_prompt=VOCAB, hotwords="Jarvis JasMehr CCTV")
     return " ".join(s.text.strip() for s in segments).strip()
 
 
