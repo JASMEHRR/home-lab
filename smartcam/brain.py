@@ -30,7 +30,18 @@ def _pick_whisper():
     return "base"
 
 
-WHISPER = os.environ.get("JARVIS_WHISPER") or _pick_whisper()
+def _chosen():
+    """base by default: with the vocabulary hints it gets his phrases right in ~0.9 s on this CPU.
+    small.en is more accurate on messy speech but takes ~2.5 s; turn it on with JARVIS_WHISPER=small.en in .env."""
+    try:
+        import lights
+        wanted = os.environ.get("JARVIS_WHISPER") or lights.read_env().get("JARVIS_WHISPER", "base")
+    except Exception:
+        wanted = "base"
+    return "small.en" if wanted == "small.en" and _pick_whisper() == "small.en" else "base"
+
+
+WHISPER = _chosen()
 # Words he uses that a general model gets wrong; given to whisper as hints.
 VOCAB = ("Jarvis, JasMehr, lights on, lights off, ocean mode, aurora, rainbow, sunset, sunrise, music mode, CCTV, "
          "watch the room, I'm back, I'm going out, brightness, purple, cyan, teal, Echo, Alexa, Spotify, YouTube, "
