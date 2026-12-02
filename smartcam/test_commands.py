@@ -92,3 +92,15 @@ def test_cctv():
     assert act("I'm going out, watch the room") == ("guard_on", None)
     assert act("CCTV mode") == ("guard_on", None)
     assert act("stop watching") == ("guard_off", None)
+
+
+def test_teaching():
+    assert act("learn my face") == ("learn_face", "me")
+    assert act("Jarvis, learn this face, his name is Rahul") == ("learn_face", "Rahul")
+    assert act("remember a new face as Priya") == ("learn_face", "Priya")
+    assert act("meet Arjun") == ("learn_face", "Arjun")
+    assert act("forget Rahul's face") == ("forget_face", "Rahul")
+    assert act("who do you know") == ("list_faces", None)
+    assert act("remember this as my water bottle") == ("learn_object", "water bottle")
+    assert act("remember this object, it's my keys") == ("learn_object", "keys")
+    assert act("forget the keys object") == ("forget_object", "keys")

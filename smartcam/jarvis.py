@@ -27,6 +27,8 @@ import brain                         # noqa: E402
 import commands                      # noqa: E402
 import pc                            # noqa: E402
 import eyes                          # noqa: E402
+import quips                         # noqa: E402
+import teach                         # noqa: E402
 import bridge                        # noqa: E402
 import sounds                        # noqa: E402
 import effects                       # noqa: E402
@@ -72,9 +74,9 @@ async def greet(fx, name="sir"):
     """Turns the lights up first, then says only what actually happened."""
     result = await fx.welcome()                          # "on", "already", or False (strip unreachable)
     if result == "already":
-        lines = ["Welcome back, sir.", "Good to have you back, sir.", "Welcome home, sir."]
+        lines = quips.GREETINGS_ALREADY
     else:
-        lines = GREETINGS if result else GREETINGS_NO_LIGHTS
+        lines = quips.GREETINGS if result else quips.GREETINGS_NO_LIGHTS
     line = random.choice(lines)
     if name != "sir":
         line = line.replace("sir", name)
@@ -254,16 +256,66 @@ def end_guard():
             f"I saved the photos and the video, sir. They are in the C C T V folder, under captures.") if folder else ""
 
 
+async def teach_face(fx, name):
+    """Learns a face from the laptop camera, showing what it sees in the pop-up."""
+    who = OWNER if name == "me" else teach.clean_name(name)
+    if not who:
+        return "Who am I learning, bro? Say it like: Jarvis, learn this face, his name is Rahul."
+    await speak(fx, f"Okay, {('look' if who == OWNER else who + ', look')} at the laptop camera and slowly turn your head. Smile, it's free.",
+                effect=False)
+    await asyncio.sleep(3)
+
+    def show(picture):
+        face.state("thinking", f"Learning {who}'s face", image=eyes.data_url(picture), caption="Laptop camera")
+    n = await asyncio.to_thread(teach.learn_face, who, 20, 20.0, show)
+    print(f"  learned {who}: {n} samples", flush=True)
+    if not n:
+        return f"Couldn't get a clear look at {who}. One face, good light, facing the laptop. Try again, bro."
+    return f"Done. I'll know {who} anywhere now. No cap." if who != OWNER else "Got your face locked in. Still handsome, I guess."
+
+
+async def teach_object(fx, name):
+    """Remembers something he shows the laptop camera, with a short description for recognising it later."""
+    name = teach.clean_name(name).lower()
+    if not name:
+        return "Remember it as what, bro? Say: Jarvis, remember this as my water bottle."
+    await speak(fx, f"Hold your {name} up to the laptop camera.", effect=False)
+    await asyncio.sleep(3)
+    frame = await asyncio.to_thread(eyes.laptop_picture)
+    if frame is None:
+        return "Laptop camera isn't giving me anything. Rip."
+    face.state("thinking", f"Remembering your {name}", image=eyes.data_url(frame), caption="Laptop camera")
+    description = await asyncio.to_thread(brain.describe_object, name, eyes.jpeg(frame, 256))
+    teach.remember_object(name, frame, description)
+    print(f"  remembered object {name}: {description}", flush=True)
+    return f"Saved your {name}. {description[:80]} Noted, chief."
+
+
 async def run_command(fx, cmd):
     """Does the command for real. Returns the line to say, which only claims what actually worked."""
     global MUSIC
     if cmd.action == "time":
         return cmd.reply
+    if cmd.action == "learn_face":
+        return await teach_face(fx, cmd.arg)
+    if cmd.action == "forget_face":
+        name = teach.clean_name(cmd.arg)
+        return f"Forgot {name}. Who? Exactly." if teach.forget_face(name) else f"I don't even know a {name}, bro."
+    if cmd.action == "list_faces":
+        names = teach.known_faces()
+        return ("I know " + ", ".join(names) + ". Small circle, respect.") if names else "I don't know anyone yet. Lonely."
+    if cmd.action == "learn_object":
+        return await teach_object(fx, cmd.arg)
+    if cmd.action == "forget_object":
+        return f"Forgot the {cmd.arg}. Out of sight, out of mind." if teach.forget_object(cmd.arg) else f"Never heard of a {cmd.arg}, bro."
+    if cmd.action == "list_objects":
+        things = list(teach.objects())
+        return ("I know your " + ", ".join(things) + ".") if things else "You haven't shown me anything yet, bro."
     if cmd.action == "default":
         name, level = cmd.arg
         effects.set_default(name, level)
         ok = await fx.on()
-        return cmd.reply if ok else "Saved as the default, sir, but I can't reach the lights right now."
+        return quips.line("default", name, cmd.reply) if ok else "Saved as default, but I can't reach the lights rn."
     if cmd.action == "guard_on":
         if not await start_cctv():
             return "I can't watch the room, sir. The EyeToy isn't giving me a picture."
@@ -279,14 +331,21 @@ async def run_command(fx, cmd):
         return await look(fx, cmd.arg, getattr(cmd, "question", "") or "What do you see?")
     if cmd.action in ("media", "volume", "open", "search", "youtube"):
         await do_action(fx, cmd.action, cmd.arg)
-        return cmd.reply
+        key = cmd.action
+        if cmd.action == "media":
+            key = {"play_pause": "media_pause" if "pause" in cmd.reply.lower() else "media_play",
+                   "next": "media_next", "previous": "media_previous"}.get(cmd.arg, "media_pause")
+        elif cmd.action == "volume":
+            key = f"volume_{cmd.arg}"
+        arg = None if cmd.action in ("media", "volume") else cmd.arg
+        return quips.line(key, arg, cmd.reply) if cmd.action != "volume" or cmd.arg != "mute" or "unmute" not in cmd.reply.lower() else cmd.reply
     if cmd.action == "music_off":
         ok = await fx.on()
-        return cmd.reply if ok else "I can't reach the lights from this network, sir."
+        return quips.line("music_off", None, cmd.reply) if ok else "Can't reach the lights from here, bro. Rip."
     if cmd.action == "music_on":
         # Runs inside Jarvis on his own strip connection and mic: a second program would knock him off the strip.
         ok = await fx.music_on()
-        return cmd.reply if ok else "I can't reach the lights from this network, sir."
+        return quips.line("music_on", None, cmd.reply) if ok else "Can't reach the lights from here, bro. Rip."
     ok = False
     if cmd.action == "off":
         ok = await fx.off()
@@ -302,7 +361,12 @@ async def run_command(fx, cmd):
         ok = await fx.set_brightness(fx.brightness + cmd.arg)
     elif cmd.action == "dimmer":
         ok = await fx.set_brightness(fx.brightness - cmd.arg)
-    return cmd.reply if ok else "I can't reach the lights from this network, sir."
+    if not ok:
+        return "Can't reach the lights from here, bro. Rip."
+    if cmd.action == "off" and "see you" in cmd.reply.lower():
+        return quips.line("leaving", None, cmd.reply)
+    arg = cmd.arg if cmd.action in ("colour", "mode", "brightness") else None
+    return quips.line(cmd.action, arg, cmd.reply)
 
 
 async def speak(fx, line, effect=True):
@@ -673,7 +737,8 @@ async def listen():
                                image=eyes.data_url(pic), caption="CCTV")
                 GUARD["visitors"] += 1
                 print("  CCTV: stranger in the room, photo saved", flush=True)
-                await speak(fx, f"Hello. {OWNER} is not here right now. He'll be back in a bit.", effect=False)
+                await speak(fx, random.choice([f"Hello. {OWNER} is not here right now. He'll be back in a bit. And yes, I'm recording.",
+                                              f"Hey there. {OWNER} is out right now, back in a bit. Don't touch anything, I'm watching."]), effect=False)
                 continue
             if kind == "arrived" and GUARD["on"]:
                 if name == OWNER:
@@ -686,7 +751,7 @@ async def listen():
                 else:
                     GUARD["visitors"] += 1
                     print(f"  CCTV: {name} came in", flush=True)
-                    await speak(fx, f"Hello, {name}. {OWNER} is not here right now. He'll be back in a bit.", effect=False)
+                    await speak(fx, f"Hey {name}. {OWNER}'s out right now, back in a bit. Make yourself at home, but I'm watching, bro.", effect=False)
                 continue
             if kind == "arrived":
                 print(f"  eyes: {name} walked in", flush=True)

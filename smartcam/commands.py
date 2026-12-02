@@ -35,6 +35,30 @@ def parse(text):
     t = re.sub(r"\s+", " ", t)
     lightish = _has(t, "light", "lights", "lamp", "strip", "led", "leds", "room") or _has(t, "mode")
 
+    # teaching faces and objects (names come from the original words)
+    raw = re.sub(r"^\W*(okay |ok |hey )?(jarvis\W+)?", "", text.strip(), flags=re.I).rstrip(" .!?")
+    if re.search(r"(?i)\b(learn|remember|save|scan|add)\b.*\bmy face\b", raw):
+        return Command("learn_face", "me", reply="")
+    m = (re.search(r"(?i)\b(?:learn|remember|save|scan|add)\b.*\bface\b\W*(?:(?:his|her|their)\s+)?(?:name is|it'?s|as|of|called|for)\s+([A-Za-z][A-Za-z \-]{0,30})$", raw)
+         or re.search(r"(?i)^(?:meet|say hi to|this is my (?:friend|brother|sister|mom|mum|dad|roommate|cousin))\s+([A-Za-z][A-Za-z \-]{0,30})$", raw))
+    if m:
+        return Command("learn_face", m.group(1).strip(), reply="")
+    m = re.search(r"(?i)\bforget\s+(?:the face of\s+)?([A-Za-z][A-Za-z \-]{0,30}?)(?:'s face| face)$", raw)
+    if m:
+        return Command("forget_face", m.group(1).strip(), reply="")
+    if _has(t, "who do you know", "whose faces do you know", "which faces do you know", "who can you recognise",
+            "who can you recognize"):
+        return Command("list_faces", reply="")
+    m = (re.search(r"(?i)\b(?:remember|learn|save)\s+this(?:\s+(?:object|thing|item))?\W*(?:as|it'?s|its|this is|called)\s+(?:my\s+|a\s+|the\s+)?([A-Za-z][A-Za-z \-]{0,30})$", raw)
+         or re.search(r"(?i)^this is my\s+([A-Za-z][A-Za-z \-]{0,30}?)\W+remember it$", raw))
+    if m:
+        return Command("learn_object", m.group(1).strip(), reply="")
+    m = re.search(r"(?i)\bforget\s+(?:the\s+|my\s+)?([A-Za-z][A-Za-z \-]{0,30}?)\s+object$", raw)
+    if m:
+        return Command("forget_object", m.group(1).strip(), reply="")
+    if _has(t, "what objects do you know", "what things do you know", "what do you remember"):
+        return Command("list_objects", reply="")
+
     # CCTV: "I'm going out, watch the room", "guard the room", "CCTV mode", "stop watching"
     if _has(t, "stop watching", "stop guarding", "cctv off", "stop cctv", "stand down"):
         return Command("guard_off", reply="Done watching the room, sir.")

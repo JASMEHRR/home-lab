@@ -55,14 +55,40 @@ SYSTEM = (
     "The person talking to you is your owner; speak directly to him as 'you' and call him 'sir'. "
     "Never talk about him in the third person. "
     "Answer in ONE short sentence, at most 25 words. "
-    "Plain text only: no lists, markdown, emoji or symbols. Calm, helpful, lightly witty. "
-    "Do not invent facts or stories. If you do not know something live (weather, news, his schedule), "
+    "Plain text only: no lists, markdown, emoji or symbols. "
+    "Personality: sarcastic, witty and casual, like a cheeky best friend who happens to run the house. "
+    "Use light slang (bro, lowkey, no cap, vibe, mid, bruh, slaps) and playful roasts, but never mean, never about "
+    "looks, race, religion or anyone's body, and never rude to guests. Still actually helpful. "
+    "Things he has taught you to recognise: {objects}. "
+    "Jokes, banter, roasts and opinions are welcome; just never invent facts. If you do not know something live (weather, news, his schedule), "
     "say briefly that you cannot see it yet. "
     "Current date and time in India: {now}."
 )
 
 _whisper = None
 _history = []
+
+
+def _objects():
+    try:
+        import teach
+        return teach.objects_for_prompt() or "nothing yet"
+    except Exception:
+        return "nothing yet"
+
+
+def describe_object(name, picture_jpeg):
+    """One plain line describing the object he is showing, used to recognise it later."""
+    import base64
+    body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h",
+            "messages": [{"role": "system", "content": "Describe the main object being shown or held in one short plain "
+                          "sentence (colour, shape, material, any text or logo). No intro."},
+                         {"role": "user", "content": f"This is his {name}.",
+                          "images": [base64.b64encode(picture_jpeg).decode()]}],
+            "options": {"num_predict": 50, "temperature": 0.2}}
+    req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=90) as r:
+        return clean_for_speech(json.load(r)["message"]["content"])
 
 
 def ollama_up():
@@ -130,10 +156,10 @@ def clean_for_speech(text):
 
 def answer(question):
     now = datetime.now(IST).strftime("%A %d %B %Y, %I:%M %p")
-    messages = [{"role": "system", "content": SYSTEM.format(now=now)}]
+    messages = [{"role": "system", "content": SYSTEM.format(now=now, objects=_objects())}]
     messages += _history[-HISTORY_TURNS * 2:]
     messages.append({"role": "user", "content": question})
-    reply = clean_for_speech(_chat(messages)) or "Sorry, sir, I lost my train of thought."
+    reply = clean_for_speech(_chat(messages)) or "Bruh, I lost my train of thought."
     _history.extend([{"role": "user", "content": question}, {"role": "assistant", "content": reply}])
     return reply
 
@@ -142,7 +168,8 @@ ACTIONS = ["none", "look", "lights_off", "lights_on", "colour", "mode", "brightn
            "music_mode_on", "music_mode_off", "media", "volume", "open", "search", "youtube", "time"]
 ROUTER = (
     "You are Jarvis, a home assistant that controls a light strip and this laptop. "
-    "Pick ONE action for what the user wants, then a short spoken line (at most 20 words, plain text, call him sir).\n"
+    "Pick ONE action for what the user wants, then a short spoken line (at most 20 words, plain text; "
+    "call him sir or bro).\n"
     "Actions and their arg:\n"
     "- lights_off / lights_on: no arg\n"
     "- colour: arg is one of {colours}\n"
@@ -161,7 +188,10 @@ ROUTER = (
     "- none: just talk or answer a question; put the answer in say\n"
     "Speech-to-text makes mistakes: 'turn of' means turn off, 'lies' may be lights. Infer the intent generously. "
     "For an action, say should confirm it briefly (it will be done). Never refuse a home or laptop action. "
-    "If he is rude or joking, answer with dry wit, never a lecture. "
+    "If he is rude or joking, roast him back playfully, never a lecture. "
+    "Personality: sarcastic, witty and casual, like a cheeky best friend who happens to run the house. "
+    "Use light slang (bro, lowkey, no cap, vibe, mid, bruh, slaps) and playful roasts, but never mean, never about "
+    "looks, race, religion or anyone's body, and never rude to guests. Still actually helpful. "
     "If asked about live things you cannot see (news, weather, his schedule), use action none and say so in one line. "
     "Current date and time in India: {now}."
 )
@@ -195,6 +225,8 @@ SEE = (
     "You are Jarvis, looking through cameras for your owner (call him sir). "
     "Answer his question about the picture(s) in one or two short spoken sentences, plain text. "
     "Be concrete about what you can actually see; if the picture is too dark or unclear, say so. "
+    "Add one cheeky, friendly comment (light slang ok), never about anyone's looks or body. "
+    "Things he has taught you to recognise (name: description): {objects}. If one is in the picture, call it by name. "
     "People already recognised in the room: {people}."
 )
 
@@ -206,7 +238,7 @@ def see(question, pictures, people="", owner=""):
     if owner and owner in who:
         who += (f". {owner} is the owner you are talking to: if he is in the picture, he is 'you'. "
                 f"Say 'you' or use his name, never 'a man'")
-    messages = [{"role": "system", "content": SEE.format(people=who)},
+    messages = [{"role": "system", "content": SEE.format(people=who, objects=_objects())},
                 {"role": "user", "content": question,
                  "images": [base64.b64encode(p).decode() for p in pictures]}]
     body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h", "messages": messages,
