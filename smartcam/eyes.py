@@ -73,6 +73,22 @@ def laptop_picture():
         cam.release()
 
 
+class LaptopCam:
+    """The laptop's own camera with the same poll()/close() shape as the EyeToy reader."""
+
+    def __init__(self):
+        self.cam = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        if not self.cam.isOpened():
+            raise OSError("laptop camera not available")
+
+    def poll(self, wait=0.02):
+        ok, frame = self.cam.read()
+        return frame if ok else None
+
+    def close(self):
+        self.cam.release()
+
+
 class EyeToyWatcher(threading.Thread):
     """Reads the EyeToy continuously, keeps the latest picture and who is in it.
     on_event(kind, name) is called for "arrived" (a known person after being away) and "empty"."""
@@ -82,8 +98,9 @@ class EyeToyWatcher(threading.Thread):
     EMPTY = 180.0                       # nobody seen or heard this long = room empty (EyeToy only sees faces
                                         # turned towards it, so this is generous)
 
-    def __init__(self, on_event=None, feed=None, record_path=None):  # noqa: C901
+    def __init__(self, on_event=None, feed=None, record_path=None, source="eyetoy"):  # noqa: C901
         super().__init__(daemon=True)
+        self.source = source                    # "eyetoy", or "laptop" when the EyeToy isn't connected
         self.on_event = on_event or (lambda kind, name: None)
         self.feed = feed                        # feed(picture) about 3 times a second, for the live panel
         self.record_path = record_path          # mp4 file to record to (CCTV)
@@ -112,8 +129,11 @@ class EyeToyWatcher(threading.Thread):
             spec.loader.exec_module(camapp)     # face detector + recogniser + learned faces
             det, rec, _ = self._models(camapp)
             known = camapp.load_known()
-            ctx = usb1.USBContext()
-            cam = engine.SideCamera(ctx)
+            if self.source == "laptop":
+                cam = LaptopCam()
+            else:
+                ctx = usb1.USBContext()
+                cam = engine.SideCamera(ctx)
         except Exception as e:                   # EyeToy unplugged or busy (camera app / posture coach open)
             self.status = f"EyeToy unavailable: {str(e)[:80]}"
             print(self.status, flush=True)
@@ -141,7 +161,7 @@ class EyeToyWatcher(threading.Thread):
                     return
                 if frame is None:
                     continue
-                if looks_corrupt(frame):                 # garbled picture: skip it, restart the stream if it keeps up
+                if self.source == "eyetoy" and looks_corrupt(frame):                 # garbled picture: skip it, restart the stream if it keeps up
                     bad_run += 1
                     if bad_run >= 15:
                         print("EyeToy picture garbled, restarting the stream", flush=True)

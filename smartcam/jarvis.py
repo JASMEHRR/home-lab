@@ -208,21 +208,24 @@ async def start_cctv():
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, time.strftime("cctv_%Y%m%d_%H%M%S"))          # + _partNN.mp4, one per minute
 
-    def feed(picture):
-        face.feed(eyes.data_url(picture, 320), "EyeToy · CCTV", rec=True)
+    for source in ("eyetoy", "laptop"):       # EyeToy first; the laptop camera if the EyeToy isn't connected
+        label = "EyeToy" if source == "eyetoy" else "Laptop camera"
 
-    WATCHER = eyes.EyeToyWatcher(lambda kind, name: loop_.call_soon_threadsafe(SIGHTINGS.put_nowait, (kind, name)),
-                                 feed=feed, record_path=path)
-    WATCHER.start()
-    for _ in range(60):                       # up to 6 s for the first picture
-        await asyncio.sleep(0.1)
-        if WATCHER.frame is not None:
-            print(f"  CCTV: recording to {path}_partNN.mp4 (one file a minute)", flush=True)
-            return True
-        if not WATCHER.is_alive():
-            break
-    WATCHER.stop()
-    WATCHER = None
+        def feed(picture, label=label):
+            face.feed(eyes.data_url(picture, 320), f"{label} · CCTV", rec=True)
+        WATCHER = eyes.EyeToyWatcher(lambda kind, name: loop_.call_soon_threadsafe(SIGHTINGS.put_nowait, (kind, name)),
+                                     feed=feed, record_path=path, source=source)
+        WATCHER.start()
+        for _ in range(60):                   # up to 6 s for the first picture
+            await asyncio.sleep(0.1)
+            if WATCHER.frame is not None:
+                print(f"  CCTV: {label} recording to {path}_partNN.mp4 (one file a minute)", flush=True)
+                return True
+            if not WATCHER.is_alive():
+                break
+        WATCHER.stop()
+        WATCHER = None
+        print(f"  CCTV: {label} gave no picture", flush=True)
     return False
 
 
@@ -318,7 +321,7 @@ async def run_command(fx, cmd):
         return quips.line("default", name, cmd.reply) if ok else "Saved as default, but I can't reach the lights rn."
     if cmd.action == "guard_on":
         if not await start_cctv():
-            return "I can't watch the room, sir. The EyeToy isn't giving me a picture."
+            return "I can't watch the room, bro. Neither camera is giving me a picture."
         GUARD.update(on=True, since=time.time() + LEAVE_TIME, visitors=0, photos=[])
         print("  CCTV: watching the room", flush=True)
         face.state("idle", "Watching the room")
