@@ -134,8 +134,13 @@ class EyeToyWatcher(threading.Thread):
             else:
                 ctx = usb1.USBContext()
                 cam = engine.SideCamera(ctx)
-        except Exception as e:                   # EyeToy unplugged or busy (camera app / posture coach open)
-            self.status = f"EyeToy unavailable: {str(e)[:80]}"
+        except (Exception, SystemExit) as e:     # EyeToy unplugged or busy (EyeToy Camera app / posture coach open)
+            msg = str(e)
+            if "ACCESS" in msg:
+                msg = "busy: another app (EyeToy Camera or the posture coach) has it open"
+            elif "not found" in msg.lower():
+                msg = "not connected"
+            self.status = f"EyeToy {msg[:90]}"
             print(self.status, flush=True)
             return
         self.status = "watching"

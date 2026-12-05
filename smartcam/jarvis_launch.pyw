@@ -22,11 +22,28 @@ def running():
         return s.connect_ex(("127.0.0.1", 8770)) == 0
 
 
+def window_open():
+    """True if a Jarvis window is already connected (so a click never opens a second one)."""
+    import json
+    import urllib.request
+    try:
+        with urllib.request.urlopen(URL + "/status", timeout=2) as r:
+            return json.load(r).get("viewers", 0) > 0
+    except Exception:
+        return False
+
+
+def open_window():
+    if not window_open():
+        subprocess.Popen([CHROME, f"--app={URL}", "--new-window"])
+
+
 def wait_and_open(seconds=180):
     import time
     for _ in range(int(seconds * 2)):
         if running():
-            subprocess.Popen([CHROME, f"--app={URL}", "--new-window"])
+            time.sleep(1.5)                           # an existing window reconnects within a second
+            open_window()
             return
         time.sleep(0.5)
 
@@ -47,7 +64,8 @@ def open_face_when_ready():
     import time
     for _ in range(360):                              # up to 3 minutes while the models load
         if running():
-            subprocess.Popen([CHROME, f"--app={URL}", "--new-window"])
+            time.sleep(1.5)
+            open_window()
             return
         time.sleep(0.5)
 

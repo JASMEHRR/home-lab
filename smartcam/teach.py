@@ -29,28 +29,40 @@ def clean_name(text):
 
 # ------------------------------------------------------------------------------------------------ faces
 def learn_face(name, samples=20, timeout=20.0, show=None):
-    """Captures one face from the laptop camera. show(picture) is called with each boxed frame for the pop-up.
+    """Learns one face from BOTH cameras at once (EyeToy and laptop), taking samples from whichever sees exactly
+    one face, so it works with the laptop lid closed. show(picture) gets boxed frames for the pop-up.
     Returns how many samples were saved (0 if no single clear face was seen)."""
     eyes.annotate(np.zeros((10, 10, 3), np.uint8))       # make sure the face models are loaded
     camapp, det, rec, _ = eyes._face_models
-    cam = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-    got, last, end = [], 0.0, time.time() + timeout
+    toy = eyes.EyeToyWatcher()                           # EyeToy on just for this (red light on while learning)
+    toy.start()
+    lap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    got, last, shown, end = [], 0.0, 0.0, time.time() + timeout
+    seen_toy = None
     try:
-        for _ in range(6):                               # let exposure settle
-            cam.read()
+        for _ in range(6):                               # let the laptop camera's exposure settle
+            lap.read()
         while len(got) < samples and time.time() < end:
-            ok, frame = cam.read()
-            if not ok:
-                continue
-            frame = eyes.enhance(frame)
-            found = camapp.faces_in(det, rec, frame)
-            if show and time.time() - last > 0.3:
-                show(eyes.draw_boxes(frame, [(b, name) for b, _ in found]))
-            if len(found) == 1 and time.time() - last > 0.25:   # exactly one face, a moment apart (head moving)
-                got.append(found[0][1])
-                last = time.time()
+            frames = []
+            ok, f = lap.read()
+            if ok:
+                frames.append(eyes.enhance(f))
+            if toy.frame is not None and toy.frame is not seen_toy:
+                seen_toy = toy.frame
+                frames.append(eyes.enhance(seen_toy))
+            for frame in frames:
+                found = camapp.faces_in(det, rec, frame)
+                if show and found and time.time() - shown > 0.3:
+                    show(eyes.draw_boxes(frame, [(b, name) for b, _ in found]))
+                    shown = time.time()
+                if len(found) == 1 and time.time() - last > 0.2:   # one clear face, a moment apart (head moving)
+                    got.append(found[0][1])
+                    last = time.time()
+            time.sleep(0.03)
     finally:
-        cam.release()
+        lap.release()
+        toy.stop()
+        toy.join(4)
     if len(got) < 5:
         return 0
     os.makedirs(FACES, exist_ok=True)

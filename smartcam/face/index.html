@@ -108,6 +108,27 @@
   .live .rec i { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; animation: blink 1.4s infinite; }
   @keyframes blink { 50% { opacity: .25; } }
   @media (max-width: 600px) { .live { width: min(220px, 46vw); } }
+  .actions { position: fixed; top: clamp(44px, 9vh, 84px); left: clamp(16px, 4vw, 56px); display: flex; gap: 10px; flex-wrap: wrap; z-index: 5; }
+  .actions button { font: 600 13px/1 'Plus Jakarta Sans', system-ui, sans-serif; letter-spacing: .02em; color: var(--text);
+    background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.16); border-radius: 999px;
+    padding: 11px 16px; min-height: 40px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px;
+    transition: background .2s var(--ease-out), border-color .2s var(--ease-out); }
+  .actions button:hover { background: rgba(255,255,255,.12); }
+  .actions button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .actions button .dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,.35); }
+  .actions button.on { border-color: rgba(239,68,68,.6); background: rgba(239,68,68,.14); }
+  .actions button.on .dot { background: #ef4444; }
+  .ask { position: fixed; inset: 0; display: none; place-items: center; background: rgba(2,4,8,.6); z-index: 10; }
+  .ask.show { display: grid; }
+  .ask form { width: min(380px, calc(100% - 32px)); background: #0b1220; border: 1px solid rgba(103,232,249,.3);
+    border-radius: 16px; padding: 20px; display: grid; gap: 12px; }
+  .ask label { font-size: 15px; color: var(--muted); }
+  .ask input { font: 500 17px/1.2 'Plus Jakarta Sans', system-ui, sans-serif; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.05); color: var(--text); }
+  .ask .row { display: flex; gap: 10px; justify-content: flex-end; }
+  .ask button { font: 600 14px/1 'Plus Jakarta Sans', system-ui, sans-serif; padding: 11px 16px; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.16); background: transparent; color: var(--text); cursor: pointer; }
+  .ask button.go { background: var(--cyan); border-color: var(--cyan); color: #04101a; }
   .stopped { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font-family: 'JetBrains Mono', monospace;
     font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--faint); opacity: 0; transition: opacity .3s; pointer-events: none; }
   .stopped.show { opacity: 1; }
@@ -137,6 +158,17 @@
 <div class="offline">Jarvis is not running</div>
 <div class="cam" id="cam"><div id="camPic"></div><div class="tag"><span id="camCap">Camera</span><span id="camTime"></span></div></div>
 <div class="stopped" id="stopped">Stopped</div>
+<div class="actions">
+  <button type="button" id="cctvBtn"><span class="dot"></span><span id="cctvLabel">CCTV</span></button>
+  <button type="button" id="learnBtn">Learn person</button>
+</div>
+<div class="ask" id="ask">
+  <form id="askForm">
+    <label for="askName">Who is this? Jarvis will look at them through both cameras.</label>
+    <input id="askName" autocomplete="off" maxlength="30" placeholder="Name, e.g. Rahul">
+    <div class="row"><button type="button" id="askCancel">Cancel</button><button type="submit" class="go">Learn face</button></div>
+  </form>
+</div>
 <div class="live" id="live"><div id="livePic"></div><div class="tag"><span id="liveCap">Live</span><span class="rec"><i></i>Rec</span></div></div>
 <script src="orb.js"></script>
 <script>
@@ -189,6 +221,34 @@
     st.classList.add('show');
     setTimeout(function () { st.classList.remove('show'); }, 1500);
   });
+  // ---- buttons: CCTV on/off and Learn person ----
+  var cctvOn = false, cctvBtn = document.getElementById('cctvBtn');
+  function send(text) {
+    fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
+      .catch(function () {});
+  }
+  function setCctv(on) {
+    cctvOn = on;
+    cctvBtn.classList.toggle('on', on);
+    document.getElementById('cctvLabel').textContent = on ? 'Stop CCTV' : 'CCTV';
+  }
+  cctvBtn.addEventListener('click', function () {
+    send(cctvOn ? 'stop watching' : 'watch the room');
+    setCctv(!cctvOn);
+  });
+  var ask = document.getElementById('ask'), askName = document.getElementById('askName');
+  document.getElementById('learnBtn').addEventListener('click', function () {
+    askName.value = ''; ask.classList.add('show'); setTimeout(function () { askName.focus(); }, 30);
+  });
+  document.getElementById('askCancel').addEventListener('click', function () { ask.classList.remove('show'); });
+  document.getElementById('askForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = askName.value.trim();
+    if (!name) { askName.focus(); return; }
+    send('learn this face, name is ' + name);
+    ask.classList.remove('show');
+  });
+
   var live = document.getElementById('live'), liveTimer;
   function showFeed(msg) {
     var img = document.getElementById('liveImg');
@@ -200,8 +260,9 @@
     document.getElementById('liveCap').textContent = msg.caption || 'Live';
     live.classList.toggle('recording', !!msg.rec);
     live.classList.add('show');
+    if (msg.rec) setCctv(true);
     clearTimeout(liveTimer);
-    liveTimer = setTimeout(function () { live.classList.remove('show'); }, 2500);   // feed stopped: camera is off
+    liveTimer = setTimeout(function () { live.classList.remove('show'); setCctv(false); }, 2500);   // feed stopped: CCTV is off
   }
   function show(msg) {
     if (msg.feed) { showFeed(msg); return; }

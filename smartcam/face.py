@@ -18,7 +18,14 @@ _lock = threading.Lock()
 _last = {"state": "idle", "text": "", "at": time.time()}
 
 
-STOP = threading.Event()               # set when he clicks the orb: drop whatever Jarvis is doing
+STOP = threading.Event()
+COMMANDS = []                          # button presses waiting for jarvis.py
+
+
+def take_commands():
+    with _lock:
+        items, COMMANDS[:] = list(COMMANDS), []
+    return items               # set when he clicks the orb: drop whatever Jarvis is doing
 
 
 def feed(image, caption="EyeToy", rec=False):
@@ -51,11 +58,27 @@ class Handler(SimpleHTTPRequestHandler):
             STOP.set()
             self.send_response(204)
             self.end_headers()
+        elif self.path == "/cmd":                     # buttons on the face: run a command as if he said it
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+                with _lock:
+                    COMMANDS.append(str(data.get("text", ""))[:200])
+                self.send_response(204)
+            except ValueError:
+                self.send_response(400)
+            self.end_headers()
         else:
             self.send_response(404)
             self.end_headers()
 
     def do_GET(self):
+        if self.path == "/status":                    # lets the launcher avoid opening a second window
+            body = json.dumps({"viewers": viewers()}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path != "/events":
             return super().do_GET()
         self.send_response(200)
