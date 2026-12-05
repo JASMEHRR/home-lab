@@ -20,7 +20,8 @@ LIBS = r"C:\Users\jasme\posture-pylibs"
 if os.path.isdir(LIBS) and LIBS not in sys.path:
     sys.path.insert(0, LIBS)
 
-from tapo import ApiClient  # noqa: E402
+# tapo is imported only inside connect(): Windows Smart App Control can block its DLL, and Jarvis
+# (python-kasa) must still start when that happens.
 
 ENV_PATH = os.path.join(HERE, ".env")
 
@@ -93,6 +94,7 @@ async def connect():
     if not email or not password:
         ensure_env_template()
         raise RuntimeError(f"Fill TAPO_EMAIL and TAPO_PASSWORD in {ENV_PATH}")
+    from tapo import ApiClient
     client = ApiClient(email, password)
     ip = env.get("TAPO_IP")
     if ip:
