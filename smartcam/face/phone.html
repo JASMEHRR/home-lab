@@ -56,6 +56,13 @@
   <header><h1>Jarvis</h1><span class="status" id="status"><i></i><span id="stText">Connecting…</span></span></header>
 
   <section>
+    <h2>Ask Jarvis</h2>
+    <form class="row" id="ask"><input id="q" placeholder="Type, or tap the keyboard mic" autocomplete="off" maxlength="200" enterkeyhint="send">
+      <button type="submit" class="primary">Send</button></form>
+    <p class="hint" id="reply">Tip: tap the mic on your phone keyboard to speak instead of typing.</p>
+  </section>
+
+  <section>
     <h2>Microphones</h2>
     <p class="hint">Talk and watch the bars. Turn off any mic that only picks up noise.</p>
     <div id="mics"></div>
@@ -108,6 +115,16 @@
     e.preventDefault(); var n = document.getElementById('name').value.trim(); if (!n) return;
     cmd('learn this face, name is ' + n, 'Learning ' + n); document.getElementById('name').value = '';
   });
+
+  document.getElementById('ask').addEventListener('submit', function (e) {
+    e.preventDefault(); var q = document.getElementById('q'), t = q.value.trim(); if (!t) return;
+    cmd(t, 'Asked'); q.value = ''; document.getElementById('reply').textContent = 'Jarvis is thinking...';
+  });
+  setInterval(function () {                       // show what Jarvis is saying or doing
+    api('/api/status').then(function (r) { return r.json(); }).then(function (s) {
+      if (s.text) document.getElementById('reply').textContent = s.text;
+    }).catch(function () {});
+  }, 1000);
 
   var box = document.getElementById('mics');
   function drawMics(list) {
