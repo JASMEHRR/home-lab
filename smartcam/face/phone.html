@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#04070d">
+<title>Jarvis</title>
+<style>
+  :root { --bg: #04070d; --card: #0b1220; --line: rgba(255,255,255,.10); --text: #fff; --muted: rgba(255,255,255,.66);
+    --teal: #5eead4; --cyan: #67e8f9; --red: #ef4444; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: 0 auto; display: grid; gap: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: .02em; }
+  .status { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .status i { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+  .status.on i { background: var(--teal); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 12px; }
+  h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  button { font: 600 16px/1.2 inherit; color: var(--text); background: rgba(255,255,255,.06); border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px 12px; min-height: 52px; cursor: pointer; }
+  button:active { transform: scale(.98); }
+  button.primary { background: var(--teal); border-color: var(--teal); color: #04101a; }
+  button.rec { background: rgba(239,68,68,.16); border-color: rgba(239,68,68,.6); }
+  .mic { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; }
+  .mic .nm { font-weight: 600; }
+  .mic .bar { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .mic .bar i { display: block; height: 100%; width: 0; background: var(--teal); transition: width .15s linear; }
+  .mic.off { opacity: .5; }
+  .switch { position: relative; width: 56px; height: 32px; min-height: 0; border-radius: 16px; padding: 0; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+    background: #fff; transition: transform .2s; }
+  .switch[aria-checked="true"] { background: var(--teal); border-color: var(--teal); }
+  .switch[aria-checked="true"]::after { transform: translateX(24px); }
+  .row { display: flex; gap: 10px; }
+  input { flex: 1; min-width: 0; font: 500 16px/1.2 inherit; padding: 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: rgba(255,255,255,.05); color: var(--text); }
+  .hint { margin: 0; font-size: 14px; color: var(--muted); }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111a2e; border: 1px solid var(--line);
+    padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Jarvis</h1><span class="status" id="status"><i></i><span id="stText">Connecting…</span></span></header>
+
+  <section>
+    <h2>Microphones</h2>
+    <p class="hint">Talk and watch the bars. Turn off any mic that only picks up noise.</p>
+    <div id="mics"></div>
+  </section>
+
+  <section>
+    <h2>Security</h2>
+    <button type="button" id="cctv">Start CCTV</button>
+  </section>
+
+  <section>
+    <h2>Lights</h2>
+    <div class="grid">
+      <button type="button" data-cmd="lights on">On</button>
+      <button type="button" data-cmd="lights off">Off</button>
+      <button type="button" data-cmd="ocean mode">Ocean</button>
+      <button type="button" data-cmd="aurora mode">Aurora</button>
+      <button type="button" data-cmd="chill mode">Chill</button>
+      <button type="button" data-cmd="music mode">Music</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Learn a person</h2>
+    <form class="row" id="learn"><input id="name" placeholder="Their name" autocomplete="off" maxlength="30">
+      <button type="submit" class="primary">Learn</button></form>
+    <p class="hint">They look at a camera and slowly turn their head for about 15 seconds.</p>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+(function () {
+  var K = new URLSearchParams(location.search).get('k') || '';
+  function api(path, body) {
+    return fetch(path + '?k=' + encodeURIComponent(K), body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+  }
+  var toastTimer;
+  function toast(t) { var el = document.getElementById('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.classList.remove('show'); }, 1800); }
+  function cmd(text, said) { api('/api/cmd', { text: text }).then(function () { toast(said || 'Sent'); }).catch(function () { toast('Jarvis is not reachable'); }); }
+
+  document.querySelectorAll('[data-cmd]').forEach(function (b) { b.addEventListener('click', function () { cmd(b.dataset.cmd, b.textContent); }); });
+  var cctvOn = false, cctvBtn = document.getElementById('cctv');
+  cctvBtn.addEventListener('click', function () {
+    cmd(cctvOn ? 'stop watching' : 'watch the room', cctvOn ? 'CCTV stopped' : 'CCTV on');
+    cctvOn = !cctvOn; cctvBtn.textContent = cctvOn ? 'Stop CCTV' : 'Start CCTV'; cctvBtn.classList.toggle('rec', cctvOn);
+  });
+  document.getElementById('learn').addEventListener('submit', function (e) {
+    e.preventDefault(); var n = document.getElementById('name').value.trim(); if (!n) return;
+    cmd('learn this face, name is ' + n, 'Learning ' + n); document.getElementById('name').value = '';
+  });
+
+  var box = document.getElementById('mics');
+  function drawMics(list) {
+    if (box.childElementCount !== list.length) {
+      box.innerHTML = '';
+      list.forEach(function (m) {
+        var row = document.createElement('div'); row.className = 'mic'; row.dataset.name = m.name;
+        row.innerHTML = '<span class="nm"></span><button type="button" class="switch" role="switch"></button><span class="bar"><i></i></span>';
+        row.querySelector('.nm').textContent = m.name;
+        var sw = row.querySelector('.switch'); sw.setAttribute('aria-label', 'Use ' + m.name);
+        sw.addEventListener('click', function () {
+          var on = sw.getAttribute('aria-checked') !== 'true';
+          api('/api/mics', { name: m.name, on: on }); sw.setAttribute('aria-checked', on ? 'true' : 'false'); row.classList.toggle('off', !on);
+        });
+        box.appendChild(row);
+      });
+      if (!list.length) box.innerHTML = '<p class="hint">Jarvis is still starting up.</p>';
+    }
+    list.forEach(function (m) {
+      var row = box.querySelector('[data-name="' + CSS.escape(m.name) + '"]'); if (!row) return;
+      row.querySelector('.switch').setAttribute('aria-checked', m.on ? 'true' : 'false'); row.classList.toggle('off', !m.on);
+      row.querySelector('.bar i').style.width = Math.round(m.level * 100) + '%';
+    });
+  }
+  function poll() {
+    api('/api/mics').then(function (r) { if (!r.ok) throw 0; return r.json(); }).then(function (l) {
+      drawMics(l); document.getElementById('status').classList.add('on'); document.getElementById('stText').textContent = 'Connected';
+    }).catch(function () { document.getElementById('status').classList.remove('on'); document.getElementById('stText').textContent = 'Jarvis is not running'; });
+  }
+  poll(); setInterval(poll, 300);
+})();
+</script>
+</body>
+</html>

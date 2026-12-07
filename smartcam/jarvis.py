@@ -30,6 +30,7 @@ import eyes                          # noqa: E402
 import quips                         # noqa: E402
 import teach                         # noqa: E402
 import bridge                        # noqa: E402
+import phone                         # noqa: E402
 import sounds                        # noqa: E402
 import effects                       # noqa: E402
 import face                          # noqa: E402
@@ -766,6 +767,7 @@ async def listen():
         await fx.mode_named(START_MODE)
     face.state("idle", "Ready. Say Jarvis.")
     bridge.start()
+    phone.start()
 
     async def injected_questions():
         """Test questions from POST 127.0.0.1:8766/inject (no microphone needed)."""
@@ -861,9 +863,7 @@ async def listen():
     import contextlib
     with contextlib.ExitStack() as mics:
         names = []
-        for name, dev in (("laptop", lights.laptop_mic()), ("EyeToy mic", lights.eyetoy_mic()), ("jack mic", lights.jack_mic())):
-            if dev is None:
-                continue
+        for name, dev in lights.all_mics():
             try:
                 mics.enter_context(sd.RawInputStream(device=dev, samplerate=RATE, blocksize=1600,
                                                      dtype="int16", channels=1, callback=make_cb(name)))
@@ -871,6 +871,19 @@ async def listen():
             except Exception as e:
                 print(f"Mics: {name} not usable: {e}", flush=True)
         print("Mics: " + " + ".join(names) + " (each listens for 'Jarvis' on its own)", flush=True)
+        mic_off = {n.strip() for n in lights.read_env().get("JARVIS_MICS_OFF", "").split(",") if n.strip()}
+        mic_level = {n: 0.0 for n in names}
+
+        def list_mics():
+            return [{"name": n, "on": n not in mic_off, "level": round(min(1.0, mic_level[n] / 6000.0), 3)} for n in names]
+
+        def set_mic(name, on):
+            if name not in names:
+                return
+            (mic_off.discard if on else mic_off.add)(name)
+            lights.save_env_value("JARVIS_MICS_OFF", ",".join(sorted(mic_off)))
+            print(f"Mics: {name} switched {'on' if on else 'off'} from settings", flush=True)
+        face.MICS.update(list=list_mics, set=set_mic)
         state = {n: {"rec": rec if n == names[0] else new_rec(), "agc": AutoGain(), "noise": 300.0,
                      "phrase": bytearray()} for n in names}
         busy_until, follow_until = 0.0, 0.0
@@ -879,6 +892,9 @@ async def listen():
             mic, data = await blocks.get()
             st = state[mic]
             level = rms(data)
+            mic_level[mic] = max(level, mic_level[mic] * 0.8)    # live level for the settings panel
+            if mic in mic_off:
+                continue                                   # switched off in settings
             if level < st["noise"] * 2:
                 st["noise"] = st["noise"] * 0.98 + level * 0.02  # slowly tracks that mic's background noise
             noise = st["noise"]

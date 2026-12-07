@@ -1,0 +1,111 @@
+"""
+Phone page for setting Jarvis up from a phone on the same Wi-Fi: mic switches with live levels, CCTV,
+lights, learn a person. Controls and status only: no camera pictures are ever served here.
+
+Served on port 8771 to the local network, but every request needs the private key from the link
+(JARVIS_PHONE_KEY in smartcam/.env, made on first run). Anyone without it gets 403.
+"""
+import json
+import os
+import secrets
+import socket
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+import face
+import lights
+
+PORT = 8771
+PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "face", "phone.html")
+
+
+def key():
+    k = lights.read_env().get("JARVIS_PHONE_KEY")
+    if not k:
+        k = secrets.token_urlsafe(12)
+        lights.save_env_value("JARVIS_PHONE_KEY", k)
+    return k
+
+
+def lan_ip():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))           # no packet is sent; only asks which route would be used
+            return s.getsockname()[0]
+        except OSError:
+            return None
+
+
+def link():
+    ip = lan_ip()
+    return f"http://{ip}:{PORT}/?k={key()}" if ip else ""
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _ok(self):
+        q = parse_qs(urlparse(self.path).query)
+        given = (q.get("k") or [""])[0] or self.headers.get("X-Key", "")
+        if secrets.compare_digest(given, key()):
+            return True
+        self.send_response(403)
+        self.end_headers()
+        return False
+
+    def _json(self, obj, code=200):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if not self._ok():
+            return
+        path = urlparse(self.path).path
+        if path == "/":
+            with open(PAGE, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/api/mics":
+            self._json(face.MICS["list"]())
+        elif path == "/api/status":
+            self._json({"state": face._last.get("state"), "text": face._last.get("text", "")})
+        else:
+            self._json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        if not self._ok():
+            return
+        path = urlparse(self.path).path
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+        except ValueError:
+            return self._json({"error": "bad json"}, 400)
+        if path == "/api/mics":
+            face.MICS["set"](str(data.get("name", "")), bool(data.get("on", True)))
+            self._json({"ok": True})
+        elif path == "/api/cmd":
+            with face._lock:
+                face.COMMANDS.append(str(data.get("text", ""))[:200])
+            self._json({"ok": True})
+        else:
+            self._json({"error": "not found"}, 404)
+
+
+def start():
+    try:
+        srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    except OSError as e:
+        print("Phone page not started:", e, flush=True)
+        return
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    print(f"Phone page: {link() or 'no Wi-Fi address'}  (needs the key in the link)", flush=True)

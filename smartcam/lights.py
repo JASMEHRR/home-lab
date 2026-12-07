@@ -43,7 +43,8 @@ def laptop_mic():
     """Index of the laptop's built-in mic (never the EyeToy's), or None for the Windows default."""
     import sounddevice as sd
     for i, d in enumerate(sd.query_devices()):
-        if d["max_input_channels"] > 0 and "Realtek" in d["name"] and "Array" in d["name"]:
+        if (d["max_input_channels"] > 0 and "Realtek" in d["name"] and "Array" in d["name"]
+                and sd.query_hostapis(d["hostapi"])["name"] == "MME"):   # MME: opens at 16 kHz mono reliably
             return i
     return None
 
@@ -65,6 +66,22 @@ def eyetoy_mic():
         if d["max_input_channels"] > 0 and "EyeToy" in d["name"] and sd.query_hostapis(d["hostapi"])["name"] == "MME":
             return i
     return None
+
+
+def all_mics():
+    """Every real microphone Windows offers (MME, 16 kHz mono friendly), as [(short name, index)].
+    Skips virtual ones (Sound Mapper, Steam). Names change when things are plugged in, so nothing is hard-coded."""
+    import sounddevice as sd
+    out = []
+    for i, d in enumerate(sd.query_devices()):
+        if d["max_input_channels"] < 1 or sd.query_hostapis(d["hostapi"])["name"] != "MME":
+            continue
+        name = d["name"]
+        if "Sound Mapper" in name or "Steam" in name:
+            continue
+        short = "EyeToy mic" if "EyeToy" in name else ("external mic" if "EXTERNAL" in name.upper() else name)
+        out.append((f"{short} #{i}" if any(short == n for n, _ in out) else short, i))
+    return out
 
 
 def read_env():

@@ -129,6 +129,28 @@
   .ask button { font: 600 14px/1 'Plus Jakarta Sans', system-ui, sans-serif; padding: 11px 16px; border-radius: 10px;
     border: 1px solid rgba(255,255,255,.16); background: transparent; color: var(--text); cursor: pointer; }
   .ask button.go { background: var(--cyan); border-color: var(--cyan); color: #04101a; }
+  .panel { width: min(460px, calc(100% - 32px)); max-height: calc(100vh - 48px); overflow: auto; background: #0b1220;
+    border: 1px solid rgba(103,232,249,.3); border-radius: 16px; padding: 20px; display: grid; gap: 14px; }
+  .panel .ptop { display: flex; justify-content: space-between; align-items: center; }
+  .panel h2 { margin: 0; font: 600 18px/1.2 'Plus Jakarta Sans', system-ui, sans-serif; }
+  .panel .hint { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .panel button { font: 600 14px/1 'Plus Jakarta Sans', system-ui, sans-serif; padding: 10px 14px; border-radius: 10px;
+    border: 1px solid rgba(255,255,255,.16); background: transparent; color: var(--text); cursor: pointer; }
+  .mic { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; padding: 12px;
+    border-radius: 12px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08); }
+  .mic .nm { font-size: 15px; font-weight: 600; }
+  .mic .bar { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: rgba(255,255,255,.08); overflow: hidden; }
+  .mic .bar i { display: block; height: 100%; width: 0; background: var(--teal); transition: width .15s linear; }
+  .mic.off { opacity: .5; }
+  .switch { position: relative; width: 48px; height: 28px; border-radius: 14px; border: 1px solid rgba(255,255,255,.2);
+    background: rgba(255,255,255,.08); cursor: pointer; padding: 0; }
+  .switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+    background: #fff; transition: transform .2s var(--ease-out); }
+  .switch[aria-checked="true"] { background: var(--teal); border-color: var(--teal); }
+  .switch[aria-checked="true"]::after { transform: translateX(20px); }
+  .phone { display: grid; gap: 8px; justify-items: start; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.08); }
+  .phone img { width: 168px; height: 168px; background: #fff; border-radius: 8px; padding: 8px; }
+  .phone code { font-size: 12px; color: var(--muted); word-break: break-all; }
   .stopped { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); font-family: 'JetBrains Mono', monospace;
     font-size: 13px; letter-spacing: .3em; text-transform: uppercase; color: var(--faint); opacity: 0; transition: opacity .3s; pointer-events: none; }
   .stopped.show { opacity: 1; }
@@ -161,6 +183,15 @@
 <div class="actions">
   <button type="button" id="cctvBtn"><span class="dot"></span><span id="cctvLabel">CCTV</span></button>
   <button type="button" id="learnBtn">Learn person</button>
+  <button type="button" id="setBtn">Settings</button>
+</div>
+<div class="ask" id="settings">
+  <div class="panel" role="dialog" aria-labelledby="setTitle">
+    <div class="ptop"><h2 id="setTitle">Microphones</h2><button type="button" id="setClose" aria-label="Close settings">Close</button></div>
+    <p class="hint">Talk and watch the bars: a mic whose bar moves can hear you. Every mic that's on listens for "Jarvis" on its own.</p>
+    <div id="micList"></div>
+    <div class="phone" id="phoneBox"></div>
+  </div>
 </div>
 <div class="ask" id="ask">
   <form id="askForm">
@@ -247,6 +278,51 @@
     if (!name) { askName.focus(); return; }
     send('learn this face, name is ' + name);
     ask.classList.remove('show');
+  });
+
+  // ---- settings: mics on/off with live levels, and the phone link ----
+  var settings = document.getElementById('settings'), micTimer = null;
+  function drawMics(list) {
+    var box = document.getElementById('micList');
+    if (!list.length) { box.innerHTML = '<p class="hint">Jarvis is still starting up.</p>'; return; }
+    if (box.childElementCount !== list.length) {
+      box.innerHTML = '';
+      list.forEach(function (m) {
+        var row = document.createElement('div'); row.className = 'mic'; row.dataset.name = m.name;
+        row.innerHTML = '<span class="nm"></span><button type="button" class="switch" role="switch"></button><span class="bar"><i></i></span>';
+        row.querySelector('.nm').textContent = m.name;
+        row.querySelector('.switch').setAttribute('aria-label', 'Use ' + m.name);
+        row.querySelector('.switch').addEventListener('click', function (e) {
+          var on = e.currentTarget.getAttribute('aria-checked') !== 'true';
+          fetch('/mics', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: m.name, on: on }) });
+          e.currentTarget.setAttribute('aria-checked', on ? 'true' : 'false'); row.classList.toggle('off', !on);
+        });
+        box.appendChild(row);
+      });
+    }
+    list.forEach(function (m) {
+      var row = box.querySelector('[data-name="' + CSS.escape(m.name) + '"]'); if (!row) return;
+      row.querySelector('.switch').setAttribute('aria-checked', m.on ? 'true' : 'false');
+      row.classList.toggle('off', !m.on);
+      row.querySelector('.bar i').style.width = Math.round(m.level * 100) + '%';
+    });
+  }
+  function pollMics() {
+    fetch('/mics', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(drawMics).catch(function () {});
+  }
+  document.getElementById('setBtn').addEventListener('click', function () {
+    settings.classList.add('show'); pollMics(); micTimer = setInterval(pollMics, 250);
+    fetch('/phone-link', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
+      var box = document.getElementById('phoneBox'); box.innerHTML = '';
+      if (!p.url) { box.innerHTML = '<p class="hint">Phone setup isn\'t available on this network.</p>'; return; }
+      var h = document.createElement('p'); h.className = 'hint';
+      h.textContent = 'Set up from your phone: on the same Wi-Fi, open this link in the phone\'s browser.';
+      var c = document.createElement('code'); c.textContent = p.url; c.style.fontSize = '15px'; c.style.color = 'var(--text)';
+      box.appendChild(h); box.appendChild(c);
+    }).catch(function () {});
+  });
+  document.getElementById('setClose').addEventListener('click', function () {
+    settings.classList.remove('show'); clearInterval(micTimer);
   });
 
   var live = document.getElementById('live'), liveTimer;

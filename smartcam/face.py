@@ -20,6 +20,7 @@ _last = {"state": "idle", "text": "", "at": time.time()}
 
 STOP = threading.Event()
 COMMANDS = []                          # button presses waiting for jarvis.py
+MICS = {"list": lambda: [], "set": lambda name, on: None}   # filled in by jarvis.py
 
 
 def take_commands():
@@ -58,6 +59,14 @@ class Handler(SimpleHTTPRequestHandler):
             STOP.set()
             self.send_response(204)
             self.end_headers()
+        elif self.path == "/mics":                    # settings panel: switch a mic on or off
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+                MICS["set"](str(data.get("name", "")), bool(data.get("on", True)))
+                self.send_response(204)
+            except ValueError:
+                self.send_response(400)
+            self.end_headers()
         elif self.path == "/cmd":                     # buttons on the face: run a command as if he said it
             try:
                 data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
@@ -72,6 +81,23 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
 
     def do_GET(self):
+        if self.path == "/phone-link":                # settings panel: the private link for the phone page
+            import phone
+            body = json.dumps({"url": phone.link()}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        if self.path == "/mics":                      # settings panel: every mic, on/off, live level
+            body = json.dumps(MICS["list"]()).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/status":                    # lets the launcher avoid opening a second window
             body = json.dumps({"viewers": viewers()}).encode()
             self.send_response(200)
