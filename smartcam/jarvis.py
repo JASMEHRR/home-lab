@@ -774,6 +774,9 @@ async def listen():
         nonlocal_busy = 0.0
         while True:
             await asyncio.sleep(0.3)
+            for sig in face.take_signals():                  # Claude Code: permission / done / waiting / error
+                print(f"  signal from Claude Code: {sig}", flush=True)
+                asyncio.create_task(fx.signal(sig))
             for q in bridge.take_injected() + face.take_commands():
                 print(f"injected: {q!r}", flush=True)
                 await answer_question(fx, "Jarvis, " + q, typed=True)   # buttons/typed: never an echo

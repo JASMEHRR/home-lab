@@ -268,6 +268,35 @@ class Effects:
         self._stop()
         return "on" if await self.on() else False    # soft fade up in his default colour
 
+    # ------------------------------------------------------------ Claude Code signals
+    SIGNAL_LOOKS = {
+        # name: (hue, saturation, blinks, on seconds, off seconds)
+        "permission": (38, 95, 3, 0.5, 0.35),    # amber: Claude needs your OK
+        "done": (130, 80, 2, 0.6, 0.3),          # green: task finished
+        "waiting": (220, 90, 2, 0.9, 0.6),       # blue: waiting for you / stuck
+        "error": (300, 90, 4, 0.25, 0.2),        # magenta: something went wrong
+    }
+
+    async def signal(self, name):
+        """Blinks a status colour a few times, then puts the lights back exactly as they were."""
+        look = self.SIGNAL_LOOKS.get(name)
+        if look is None or not await self.ensure():
+            return False
+        await self.refresh()
+        before = self.snapshot()
+        was_effect = self.effect_on
+        hue, sat, blinks, on_s, off_s = look
+        self._stop()
+        for _ in range(blinks):
+            await self._send(hue, sat, bri=100, fade=0)
+            await asyncio.sleep(on_s)
+            await self._send(hue, sat, bri=8, fade=0)
+            await asyncio.sleep(off_s)
+        await self.restore(before)
+        if was_effect and before[0] in MODES:
+            await self.mode_named(before[0])
+        return True
+
     # ------------------------------------------------------------ modes
     async def mode_named(self, name):
         if not await self.ensure():

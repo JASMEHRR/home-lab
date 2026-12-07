@@ -1,6 +1,6 @@
 """
-Phone page for setting Jarvis up from a phone on the same Wi-Fi: mic switches with live levels, CCTV,
-lights, learn a person. Controls and status only: no camera pictures are ever served here.
+Phone page for setting Jarvis up from a phone on the same Wi-Fi: mic switches with live levels, CCTV with a
+live view (only while CCTV is on), lights, learn a person.
 
 Served on port 8771 to the local network, but every request needs the private key from the link
 (JARVIS_PHONE_KEY in smartcam/.env, made on first run). Anyone without it gets 403.
@@ -77,6 +77,21 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         elif path == "/api/mics":
             self._json(face.MICS["list"]())
+        elif path == "/api/feed":                     # live CCTV view: newest picture, only while CCTV is on
+            import base64
+            import time
+            img = face.LAST_FEED["image"]
+            if not img or time.time() - face.LAST_FEED["at"] > 4:
+                self.send_response(204)
+                self.end_headers()
+                return
+            body = base64.b64decode(img.split(",", 1)[1])
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Caption", face.LAST_FEED["caption"].encode("ascii", "ignore").decode())
+            self.end_headers()
+            self.wfile.write(body)
         elif path == "/api/status":
             self._json({"state": face._last.get("state"), "text": face._last.get("text", "")})
         else:

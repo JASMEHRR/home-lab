@@ -29,8 +29,19 @@ def take_commands():
     return items               # set when he clicks the orb: drop whatever Jarvis is doing
 
 
+LAST_FEED = {"image": None, "caption": "", "at": 0.0}   # newest CCTV picture, for the phone's live view
+SIGNALS = []                                              # light signals from Claude Code hooks
+
+
+def take_signals():
+    with _lock:
+        items, SIGNALS[:] = list(SIGNALS), []
+    return items
+
+
 def feed(image, caption="EyeToy", rec=False):
-    """One live-feed picture (data: URL) for the side panel. Not stored; only sent to open windows."""
+    """One live-feed picture (data: URL) for the side panel and the phone's live view."""
+    LAST_FEED.update(image=image, caption=caption, at=time.time())
     msg = json.dumps({"feed": image, "caption": caption, "rec": rec})
     with _lock:
         for q in list(_clients):
@@ -63,6 +74,15 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
                 MICS["set"](str(data.get("name", "")), bool(data.get("on", True)))
+                self.send_response(204)
+            except ValueError:
+                self.send_response(400)
+            self.end_headers()
+        elif self.path == "/signal":                  # Claude Code hooks: permission / done / waiting / error
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+                with _lock:
+                    SIGNALS.append(str(data.get("signal", ""))[:20])
                 self.send_response(204)
             except ValueError:
                 self.send_response(400)

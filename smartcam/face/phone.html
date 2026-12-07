@@ -39,6 +39,13 @@
   input { flex: 1; min-width: 0; font: 500 16px/1.2 inherit; padding: 14px; border-radius: 12px; border: 1px solid var(--line);
     background: rgba(255,255,255,.05); color: var(--text); }
   .hint { margin: 0; font-size: 14px; color: var(--muted); }
+  .live { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #000; }
+  .live[hidden] { display: none; }
+  .livepic { aspect-ratio: 4 / 3; }
+  .livepic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .livecap { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 13px; color: var(--muted); background: var(--card); }
+  .rec { display: inline-flex; align-items: center; gap: 6px; color: #fca5a5; }
+  .rec i { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111a2e; border: 1px solid var(--line);
     padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; }
   .toast.show { opacity: 1; }
@@ -57,6 +64,8 @@
   <section>
     <h2>Security</h2>
     <button type="button" id="cctv">Start CCTV</button>
+    <div class="live" id="live" hidden><div class="livepic"><img id="liveImg" alt="Live CCTV view"></div>
+      <div class="livecap"><span id="liveCap">CCTV</span><span class="rec"><i></i>Live</span></div></div>
   </section>
 
   <section>
@@ -129,6 +138,23 @@
     }).catch(function () { document.getElementById('status').classList.remove('on'); document.getElementById('stText').textContent = 'Jarvis is not running'; });
   }
   poll(); setInterval(poll, 300);
+
+  // live CCTV view: pictures only arrive while CCTV is on
+  var liveBox = document.getElementById('live'), liveImg = document.getElementById('liveImg'), lastUrl = null, busy = false;
+  function pollFeed() {
+    if (busy || document.hidden) return; busy = true;
+    fetch('/api/feed?k=' + encodeURIComponent(K), { cache: 'no-store' }).then(function (r) {
+      if (r.status !== 200) { liveBox.hidden = true; return null; }
+      document.getElementById('liveCap').textContent = r.headers.get('X-Caption') || 'CCTV';
+      return r.blob();
+    }).then(function (b) {
+      if (!b) return;
+      var url = URL.createObjectURL(b); liveImg.src = url; liveBox.hidden = false;
+      if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = url;
+      if (!cctvOn) { cctvOn = true; cctvBtn.textContent = 'Stop CCTV'; cctvBtn.classList.add('rec'); }
+    }).catch(function () {}).then(function () { busy = false; });
+  }
+  setInterval(pollFeed, 400);
 })();
 </script>
 </body>
