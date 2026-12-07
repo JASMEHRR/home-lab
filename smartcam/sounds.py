@@ -39,6 +39,15 @@ START = _write("listen_start_v2.wav", _tone([660]))           # one soft tick: "
 STOP = _write("listen_stop_v2.wav", _tone([495]))            # one softer, lower tick: "got it"
 
 
+READY = _write("jarvis_ready.wav", np.concatenate([_tone([523], note=0.11, volume=0.18), _tone([659], note=0.11, volume=0.18),
+                                                   _tone([784], note=0.22, volume=0.2)]))   # rising C-E-G: "I'm awake"
+
+
+def ready():
+    """Played once when Jarvis has loaded and is listening (always on: it's how you know he's up with the screen off)."""
+    winsound.PlaySound(READY, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+
+
 def _on():
     """JARVIS_CHIMES=off in smartcam/.env turns the ticks off completely."""
     import lights

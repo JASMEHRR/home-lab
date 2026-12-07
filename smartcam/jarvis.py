@@ -856,6 +856,7 @@ async def listen():
                 print("Mics: plugged-in mic not usable:", e, flush=True)
         busy_until, follow_until, phrase, noise = 0.0, 0.0, bytearray(), 300.0
         agc = AutoGain()
+        sounds.ready()                                   # start-up chime: he's loaded and listening
         while True:
             data = await blocks.get()
             level = rms(data)
