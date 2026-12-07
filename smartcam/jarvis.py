@@ -527,7 +527,8 @@ def own_voice(heard, window=40.0):
         if now - when > window:
             continue
         l = " ".join(line.lower().split()).strip(" .,!?")
-        if difflib.SequenceMatcher(None, h, l).ratio() > 0.6 or (len(h) > 12 and h in l):
+        # only a near-exact repeat of what he said counts (a short command inside his sentence does not)
+        if len(h) >= 0.45 * len(l) and difflib.SequenceMatcher(None, h, l).ratio() > 0.6:
             return True
     return False
 
@@ -538,10 +539,10 @@ def rubbish(text):
     return len(letters) < 3
 
 
-async def answer_question(fx, heard, t0=None):
+async def answer_question(fx, heard, t0=None, typed=False):
     """Everything after transcription: greeting, instant commands, then JARVIS (bridge) or the local model."""
     t0 = t0 or time.time()
-    if own_voice(heard):
+    if not typed and own_voice(heard):
         print(f"  ignored: that was the Echo repeating Jarvis ({heard!r})", flush=True)
         face.state("idle")
         return 0.0
@@ -746,7 +747,7 @@ async def listen():
             await asyncio.sleep(0.3)
             for q in bridge.take_injected() + face.take_commands():
                 print(f"injected: {q!r}", flush=True)
-                await answer_question(fx, "Jarvis, " + q)
+                await answer_question(fx, "Jarvis, " + q, typed=True)   # buttons/typed: never an echo
     asyncio.create_task(injected_questions())
     global WATCHER
     global SIGHTINGS

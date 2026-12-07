@@ -49,6 +49,8 @@ def looks_corrupt(frame):
     return magenta > 0.30 or (magenta > 0.15 and stripes > 45)
 
 
+MIN_FACE = 40                           # pixels; smaller "faces" are usually shadows or objects
+STRANGER_CHECKS = 3                     # unrecognised face in this many checks in a row (~1.5 s) before alarming
 SEGMENT = 60.0                          # CCTV video is saved in 1-minute files, so a crash loses at most a minute
 
 
@@ -114,6 +116,7 @@ class EyeToyWatcher(threading.Thread):
         self.occupied = False
         self.boxes = []                 # [(x, y, w, h), name] for the newest picture
         self.last_stranger = 0.0
+        self.stranger_run = 0
 
     def stop(self):
         """Stops watching: closes the stream, which turns the EyeToy's red light off."""
@@ -132,8 +135,19 @@ class EyeToyWatcher(threading.Thread):
             if self.source == "laptop":
                 cam = LaptopCam()
             else:
-                ctx = usb1.USBContext()
-                cam = engine.SideCamera(ctx)
+                cam, last_err = None, None
+                for attempt in range(4):
+                    try:
+                        ctx = usb1.USBContext()
+                        cam = engine.SideCamera(ctx)
+                        break
+                    except (Exception, SystemExit) as e:
+                        last_err = e
+                        if "not found" in str(e).lower() or self._halt.is_set():
+                            break
+                        time.sleep(1.5)              # released a moment ago by another program: try again
+                if cam is None:
+                    raise last_err
         except (Exception, SystemExit) as e:     # EyeToy unplugged or busy (EyeToy Camera app / posture coach open)
             msg = str(e)
             if "ACCESS" in msg:
@@ -213,6 +227,8 @@ class EyeToyWatcher(threading.Thread):
             self._next_look = now + LOOK_EVERY
             names, boxes = [], []
             for box, emb in camapp.faces_in(det, rec, enhance(frame)):
+                if min(box[2], box[3]) < MIN_FACE:          # too small to be a real face at this range
+                    continue
                 name = camapp.who(emb, known) or "unknown"
                 names.append(name)
                 boxes.append((box, name))
@@ -223,7 +239,7 @@ class EyeToyWatcher(threading.Thread):
     def _models(camapp):
         import cv2 as _cv2
         m = camapp.MODELS
-        det = _cv2.FaceDetectorYN.create(os.path.join(m, "face_detection_yunet_2023mar.onnx"), "", (640, 480), 0.7)
+        det = _cv2.FaceDetectorYN.create(os.path.join(m, "face_detection_yunet_2023mar.onnx"), "", (640, 480), 0.85)
         rec = _cv2.FaceRecognizerSF.create(os.path.join(m, "face_recognition_sface_2021dec.onnx"), "")
         return det, rec, None
 
@@ -234,7 +250,8 @@ class EyeToyWatcher(threading.Thread):
             self.occupied = False
             self.last_seen.clear()
             self.on_event("empty", "")
-        if "unknown" in names and now - self.last_stranger > self.STRANGER_EVERY:
+        self.stranger_run = self.stranger_run + 1 if "unknown" in names else 0
+        if self.stranger_run >= STRANGER_CHECKS and now - self.last_stranger > self.STRANGER_EVERY:
             self.last_stranger = now
             self.on_event("stranger", "unknown")
         for name in names:
