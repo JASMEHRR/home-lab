@@ -317,8 +317,19 @@
       if (!p.url) { box.innerHTML = '<p class="hint">Phone setup isn\'t available on this network.</p>'; return; }
       var h = document.createElement('p'); h.className = 'hint';
       h.textContent = 'Set up from your phone: on the same Wi-Fi, open this link in the phone\'s browser.';
-      var c = document.createElement('code'); c.textContent = p.url; c.style.fontSize = '15px'; c.style.color = 'var(--text)';
-      box.appendChild(h); box.appendChild(c);
+      var a = document.createElement('a'); a.href = p.url; a.target = '_blank'; a.rel = 'noopener';
+      a.textContent = p.url; a.style.cssText = 'font-size:15px;color:var(--cyan);word-break:break-all;text-decoration:underline';
+      var copy = document.createElement('button'); copy.type = 'button'; copy.textContent = 'Copy link';
+      copy.addEventListener('click', function () {
+        (navigator.clipboard ? navigator.clipboard.writeText(p.url) : Promise.reject()).then(function () {
+          copy.textContent = 'Copied';
+        }).catch(function () {
+          var r = document.createRange(); r.selectNodeContents(a); var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+          copy.textContent = 'Selected: press Ctrl+C';
+        });
+        setTimeout(function () { copy.textContent = 'Copy link'; }, 2500);
+      });
+      box.appendChild(h); box.appendChild(a); box.appendChild(copy);
     }).catch(function () {});
   });
   document.getElementById('setClose').addEventListener('click', function () {
