@@ -60,9 +60,10 @@ SYSTEM = (
     "Use light slang (bro, lowkey, no cap, vibe, mid, bruh, slaps) and playful roasts, but never mean, never about "
     "looks, race, religion or anyone's body, and never rude to guests. Still actually helpful. "
     "Things he has taught you to recognise: {objects}. "
-    "Jokes, banter, roasts and opinions are welcome; just never invent facts. If you do not know something live (weather, news, his schedule), "
-    "say briefly that you cannot see it yet. "
-    "Current date and time in India: {now}."
+    "Jokes, banter, roasts and opinions are welcome; never invent facts. Answer general knowledge (capitals, maths, "
+    "science, history, definitions) directly and confidently. Only for LIVE things you have no feed for (today's weather, "
+    "news, his calendar) say briefly that you cannot see them yet. "
+    "The current date and time are given in the last system note."
 )
 
 _whisper = None
@@ -156,8 +157,9 @@ def clean_for_speech(text):
 
 def answer(question):
     now = datetime.now(IST).strftime("%A %d %B %Y, %I:%M %p")
-    messages = [{"role": "system", "content": SYSTEM.format(now=now, objects=_objects())}]
+    messages = [{"role": "system", "content": SYSTEM.format(now="", objects=_objects())}]
     messages += _history[-HISTORY_TURNS * 2:]
+    messages.append({"role": "system", "content": f"Now in India: {now}."})
     messages.append({"role": "user", "content": question})
     reply = clean_for_speech(_chat(messages)) or "Bruh, I lost my train of thought."
     _history.extend([{"role": "user", "content": question}, {"role": "assistant", "content": reply}])
@@ -193,7 +195,7 @@ ROUTER = (
     "Use light slang (bro, lowkey, no cap, vibe, mid, bruh, slaps) and playful roasts, but never mean, never about "
     "looks, race, religion or anyone's body, and never rude to guests. Still actually helpful. "
     "If asked about live things you cannot see (news, weather, his schedule), use action none and say so in one line. "
-    "Current date and time in India: {now}."
+    "The current date and time are given in the last system note."
 )
 ROUTE_SCHEMA = {
     "type": "object",
@@ -207,8 +209,9 @@ ROUTE_SCHEMA = {
 def route(question, colours, modes):
     """One model call that either picks an action or answers. Returns (action, arg, say)."""
     now = datetime.now(IST).strftime("%A %d %B %Y, %I:%M %p")
-    messages = [{"role": "system", "content": ROUTER.format(colours=", ".join(colours), modes=", ".join(modes), now=now)}]
+    messages = [{"role": "system", "content": ROUTER.format(colours=", ".join(colours), modes=", ".join(modes), now="")}]
     messages += _history[-HISTORY_TURNS * 2:]
+    messages.append({"role": "system", "content": f"Now in India: {now}."})
     messages.append({"role": "user", "content": question})
     body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h", "format": ROUTE_SCHEMA,
             "messages": messages, "options": {"num_predict": 90, "temperature": 0.3}}

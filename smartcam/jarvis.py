@@ -500,7 +500,7 @@ def quick_command(result):
     return text if cmd and cmd.action in quick_actions else ""
 
 
-async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
+async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
     """Records the rest of the question (unless it was all said in one breath), transcribes it,
     then runs a command or asks the model. Returns seconds the Echo will be busy."""
     t0 = time.time()
@@ -510,9 +510,15 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False):
     audio, quiet, start = bytearray(phrase_audio), 0.0, time.time()
     while not one_breath and time.time() - start < QUESTION_MAX:
         try:
-            chunk = await asyncio.wait_for(blocks.get(), 1)
+            item = await asyncio.wait_for(blocks.get(), 1)
         except asyncio.TimeoutError:
             break
+        if isinstance(item, tuple):
+            if mic is not None and item[0] != mic:
+                continue                                   # other mics' audio: not part of this question
+            chunk = item[1]
+        else:
+            chunk = item
         audio += chunk
         quiet = quiet + 0.1 if rms(chunk) < max(400, noise * 3) else 0.0
         if quiet >= QUESTION_SILENCE:
@@ -599,8 +605,11 @@ async def answer_question(fx, heard, t0=None, typed=False):
         await fx.thinking()
     t1 = time.time()
     try:
-        action, arg, reply = await asyncio.to_thread(
-            brain.route, question, list(effects.COLOURS) + list(effects.WHITES), list(effects.MODES))
+        if sounds_like_action(question):
+            action, arg, reply = await asyncio.to_thread(
+                brain.route, question, list(effects.COLOURS) + list(effects.WHITES), list(effects.MODES))
+        else:                                            # plain chat: the short prompt, much faster
+            action, arg, reply = "none", "", await asyncio.to_thread(brain.answer, question)
     except Exception as e:
         print("brain error:", type(e).__name__, str(e)[:100], flush=True)
         action, arg, reply = "none", "", "Sorry, sir, my thinking module is offline."
@@ -631,6 +640,12 @@ ACTION_HINTS = {
     "youtube": ("youtube", "play", "watch"), "look": ("see", "look", "holding", "who", "wearing", "this"),
     "time": ("time",),
 }
+
+
+def sounds_like_action(question):
+    """Could this be a request to DO something (lights, music, laptop, cameras)? If not, it's just chat."""
+    q = question.lower()
+    return any(asked_for(a, q) for a in ACTION_HINTS)
 
 
 def asked_for(action, question):
@@ -731,8 +746,13 @@ async def listen():
     print("Loading speech and thinking models...", flush=True)
     await asyncio.to_thread(brain.load_whisper)
     await asyncio.to_thread(brain.start_ollama)
-    rec = KaldiRecognizer(Model(MODEL), RATE, json.dumps(PHRASES))
-    rec.SetWords(True)                   # per-word confidence, so loose matches are ignored
+    vosk_model = Model(MODEL)
+
+    def new_rec():
+        r = KaldiRecognizer(vosk_model, RATE, json.dumps(PHRASES))
+        r.SetWords(True)                 # per-word confidence, so loose matches are ignored
+        return r
+    rec = new_rec()
     try:
         rec.SetEndpointerDelays(5.0, 0.45, 15.0)    # end a phrase after 0.45 s of quiet instead of the default
     except AttributeError:
@@ -819,42 +839,11 @@ async def listen():
     blocks = asyncio.Queue()
     loop = asyncio.get_running_loop()
 
-    # Every mic Jarvis can hear through: the laptop's (main clock), plus the EyeToy's and anything in the jack.
-    extras = {}                                           # name -> {"data", "at"}
-    floors = {"laptop": 50.0}                             # each mic's own background noise level
-    current = {"mic": "laptop"}
-
-    def snr(level, key):
-        """How far this block stands above that mic's own background, so a quiet mic isn't always the loser."""
-        f = floors.setdefault(key, 50.0)
-        if level < f * 1.5:
-            floors[key] = f * 0.97 + level * 0.03           # learn the background slowly from quiet moments
-        return level / max(floors[key], 1.0)
-
-    def on_audio(data, frames, t, status):
-        """Every 0.1 s: pass on whichever mic hears you best, judged against its own background noise.
-        Sticks with the current mic until another is clearly better, so it doesn't flip mid-word."""
-        blocks_now = {"laptop": bytes(data)}
-        now = time.time()
-        for name, e in extras.items():
-            if e["data"] is not None and now - e["at"] < 0.3:
-                blocks_now[name] = e["data"]
-        scores = {name: snr(rms(b), name) for name, b in blocks_now.items()}
-        for name, b in blocks_now.items():                # a distorting (maxed-out) mic garbles words: skip it
-            if name != "laptop" and clipped(b):
-                scores[name] = 0.0
-        best = max(scores, key=scores.get)
-        cur = current["mic"] if current["mic"] in scores else "laptop"
-        if best != cur and scores[best] > scores[cur] * 1.5 and scores[best] > 2.5:
-            cur = best
-        current["mic"] = cur
-        loop.call_soon_threadsafe(blocks.put_nowait, blocks_now[cur])
-
-    def make_extra(name):
-        extras[name] = {"data": None, "at": 0.0}
-
+    # Every mic Jarvis can hear through gets its OWN wake-word listener (laptop, EyeToy, jack), so each hears
+    # whole words. Whichever catches "Jarvis" records the question, from that same mic.
+    def make_cb(name):
         def cb(data, frames, t, status):
-            extras[name]["data"], extras[name]["at"] = bytes(data), time.time()
+            loop.call_soon_threadsafe(blocks.put_nowait, (name, bytes(data)))
         return cb
 
     print('Listening. Say "Jarvis" and a question. Ctrl+C to stop.', flush=True)
@@ -871,37 +860,40 @@ async def listen():
     asyncio.create_task(stop_when_window_closes())
     import contextlib
     with contextlib.ExitStack() as mics:
-        mics.enter_context(sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600,
-                                             dtype="int16", channels=1, callback=on_audio))
-        names = ["laptop"]
-        for name, dev in (("EyeToy mic", lights.eyetoy_mic()), ("jack mic", lights.jack_mic())):
+        names = []
+        for name, dev in (("laptop", lights.laptop_mic()), ("EyeToy mic", lights.eyetoy_mic()), ("jack mic", lights.jack_mic())):
             if dev is None:
                 continue
             try:
                 mics.enter_context(sd.RawInputStream(device=dev, samplerate=RATE, blocksize=1600,
-                                                     dtype="int16", channels=1, callback=make_extra(name)))
+                                                     dtype="int16", channels=1, callback=make_cb(name)))
                 names.append(name)
             except Exception as e:
                 print(f"Mics: {name} not usable: {e}", flush=True)
-        print("Mics: " + " + ".join(names) + " (uses whichever hears you best)", flush=True)
-        busy_until, follow_until, phrase, noise = 0.0, 0.0, bytearray(), 300.0
-        agc = AutoGain()
+        print("Mics: " + " + ".join(names) + " (each listens for 'Jarvis' on its own)", flush=True)
+        state = {n: {"rec": rec if n == names[0] else new_rec(), "agc": AutoGain(), "noise": 300.0,
+                     "phrase": bytearray()} for n in names}
+        busy_until, follow_until = 0.0, 0.0
         sounds.ready()                                   # start-up chime: he's loaded and listening
         while True:
-            data = await blocks.get()
+            mic, data = await blocks.get()
+            st = state[mic]
             level = rms(data)
-            if level < noise * 2:
-                noise = noise * 0.98 + level * 0.02          # slowly tracks the room's background noise
-            if fx.mode == "music":
+            if level < st["noise"] * 2:
+                st["noise"] = st["noise"] * 0.98 + level * 0.02  # slowly tracks that mic's background noise
+            noise = st["noise"]
+            if fx.mode == "music" and mic == names[0]:
                 import numpy as np
                 fx.music_feed(time.time(), np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32768)
-            phrase += data
-            phrase = phrase[-RATE * 2 * 10:]               # keep the last 10 s of the current phrase
-            if not rec.AcceptWaveform(agc(data, noise)):
+            st["phrase"] += data
+            st["phrase"] = st["phrase"][-RATE * 2 * 10:]   # keep the last 10 s of the current phrase
+            if clipped(data):                              # distorting block: don't feed garbage to the ear
+                continue
+            if not st["rec"].AcceptWaveform(st["agc"](data, noise)):
                 continue                           # wait for a finished phrase: partials have no confidence
-            result = json.loads(rec.Result())
+            result = json.loads(st["rec"].Result())
             text = result.get("text", "")
-            said, phrase = bytes(phrase), bytearray()
+            said, st["phrase"] = bytes(st["phrase"]), bytearray()
             if text and text != "[unk]":
                 print("  hearing:", text, flush=True)
             follow_up = (text and text != "[unk]" and busy_until < time.time() < follow_until
@@ -914,13 +906,13 @@ async def listen():
                 if follow_up and not is_wake(result):
                     print("  follow-up (no wake word needed)", flush=True)
                     follow_until = 0.0                             # window used: no closing chime
-                print("heard:", text, f"(mic: {current['mic']})", flush=True)
+                print("heard:", text, f"(mic: {mic})", flush=True)
                 quick = quick_command(result)
                 if quick:                                  # clear simple command: act now, skip the slow transcription
                     print(f"  quick: {quick!r} (no second transcription)", flush=True)
                     busy = await answer_question(fx, "Jarvis, " + quick)
                 else:
-                    busy = await handle(fx, said, blocks, noise, said_more_after_wake(result))
+                    busy = await handle(fx, said, blocks, noise, said_more_after_wake(result), mic)
                 busy_until = time.time() + busy + 2.5          # ignore the Echo's own voice (its delay varies)
                 follow_until = busy_until + FOLLOW_UP              # then listen for a follow-up without "Jarvis"
                 if busy > 0:
@@ -938,7 +930,9 @@ async def listen():
                     asyncio.get_running_loop().call_later(max(0.0, follow_until - time.time()), close_window)
                 while not blocks.empty():
                     blocks.get_nowait()
-                rec.Reset()
+                for other in state.values():               # every ear starts fresh after a reply
+                    other["rec"].Reset()
+                    other["phrase"] = bytearray()
 
 
 async def test():
