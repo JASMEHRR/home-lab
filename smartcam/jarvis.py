@@ -812,34 +812,40 @@ async def listen():
     blocks = asyncio.Queue()
     loop = asyncio.get_running_loop()
 
-    second = {"data": None, "at": 0.0, "use": False}     # newest block from the plugged-in mic
-    floors = {"laptop": 50.0, "jack": 50.0}               # each mic's own background noise level
+    # Every mic Jarvis can hear through: the laptop's (main clock), plus the EyeToy's and anything in the jack.
+    extras = {}                                           # name -> {"data", "at"}
+    floors = {"laptop": 50.0}                             # each mic's own background noise level
+    current = {"mic": "laptop"}
 
     def snr(level, key):
         """How far this block stands above that mic's own background, so a quiet mic isn't always the loser."""
-        f = floors[key]
+        f = floors.setdefault(key, 50.0)
         if level < f * 1.5:
             floors[key] = f * 0.97 + level * 0.03           # learn the background slowly from quiet moments
         return level / max(floors[key], 1.0)
 
     def on_audio(data, frames, t, status):
-        """Every 0.1 s: pass on whichever mic hears you better, judged against its own background noise.
-        Sticks with one mic until the other is clearly better, so it doesn't flip mid-word."""
-        data = bytes(data)
-        other = second["data"]
-        a = snr(rms(data), "laptop")
-        if other is not None and time.time() - second["at"] < 0.3:
-            b = snr(rms(other), "jack")
-            if second["use"] and a > b * 1.5:
-                second["use"] = False
-            elif not second["use"] and b > a * 1.5 and b > 2.5:
-                second["use"] = True
-            if second["use"]:
-                data = other
-        loop.call_soon_threadsafe(blocks.put_nowait, data)
+        """Every 0.1 s: pass on whichever mic hears you best, judged against its own background noise.
+        Sticks with the current mic until another is clearly better, so it doesn't flip mid-word."""
+        blocks_now = {"laptop": bytes(data)}
+        now = time.time()
+        for name, e in extras.items():
+            if e["data"] is not None and now - e["at"] < 0.3:
+                blocks_now[name] = e["data"]
+        scores = {name: snr(rms(b), name) for name, b in blocks_now.items()}
+        best = max(scores, key=scores.get)
+        cur = current["mic"] if current["mic"] in scores else "laptop"
+        if best != cur and scores[best] > scores[cur] * 1.5 and scores[best] > 2.5:
+            cur = best
+        current["mic"] = cur
+        loop.call_soon_threadsafe(blocks.put_nowait, blocks_now[cur])
 
-    def on_second(data, frames, t, status):
-        second["data"], second["at"] = bytes(data), time.time()
+    def make_extra(name):
+        extras[name] = {"data": None, "at": 0.0}
+
+        def cb(data, frames, t, status):
+            extras[name]["data"], extras[name]["at"] = bytes(data), time.time()
+        return cb
 
     print('Listening. Say "Jarvis" and a question. Ctrl+C to stop.', flush=True)
 
@@ -854,17 +860,20 @@ async def listen():
                 os._exit(0)
     asyncio.create_task(stop_when_window_closes())
     import contextlib
-    jack = lights.jack_mic()
     with contextlib.ExitStack() as mics:
         mics.enter_context(sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600,
                                              dtype="int16", channels=1, callback=on_audio))
-        if jack is not None:
+        names = ["laptop"]
+        for name, dev in (("EyeToy mic", lights.eyetoy_mic()), ("jack mic", lights.jack_mic())):
+            if dev is None:
+                continue
             try:
-                mics.enter_context(sd.RawInputStream(device=jack, samplerate=RATE, blocksize=1600,
-                                                     dtype="int16", channels=1, callback=on_second))
-                print("Mics: laptop + plugged-in mic (uses whichever hears you better)", flush=True)
+                mics.enter_context(sd.RawInputStream(device=dev, samplerate=RATE, blocksize=1600,
+                                                     dtype="int16", channels=1, callback=make_extra(name)))
+                names.append(name)
             except Exception as e:
-                print("Mics: plugged-in mic not usable:", e, flush=True)
+                print(f"Mics: {name} not usable: {e}", flush=True)
+        print("Mics: " + " + ".join(names) + " (uses whichever hears you best)", flush=True)
         busy_until, follow_until, phrase, noise = 0.0, 0.0, bytearray(), 300.0
         agc = AutoGain()
         sounds.ready()                                   # start-up chime: he's loaded and listening
@@ -895,7 +904,7 @@ async def listen():
                 if follow_up and not is_wake(result):
                     print("  follow-up (no wake word needed)", flush=True)
                     follow_until = 0.0                             # window used: no closing chime
-                print("heard:", text, f"(mic: {'plugged-in' if second['use'] else 'laptop'})", flush=True)
+                print("heard:", text, f"(mic: {current['mic']})", flush=True)
                 quick = quick_command(result)
                 if quick:                                  # clear simple command: act now, skip the slow transcription
                     print(f"  quick: {quick!r} (no second transcription)", flush=True)
