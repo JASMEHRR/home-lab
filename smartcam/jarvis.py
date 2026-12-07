@@ -894,7 +894,7 @@ async def listen():
                 if follow_up and not is_wake(result):
                     print("  follow-up (no wake word needed)", flush=True)
                     follow_until = 0.0                             # window used: no closing chime
-                print("heard:", text, flush=True)
+                print("heard:", text, f"(mic: {'plugged-in' if second['use'] else 'laptop'})", flush=True)
                 quick = quick_command(result)
                 if quick:                                  # clear simple command: act now, skip the slow transcription
                     print(f"  quick: {quick!r} (no second transcription)", flush=True)
