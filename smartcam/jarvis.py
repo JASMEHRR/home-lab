@@ -461,6 +461,13 @@ class AutoGain:
         return gain(chunk, min(MAX_GAIN, TARGET_LEVEL / max(self.speech, 1.0)))
 
 
+def clipped(chunk, limit=0.01):
+    """True if more than 1% of the samples hit the maximum level, i.e. the mic is distorting."""
+    import numpy as np
+    a = np.abs(np.frombuffer(chunk, dtype=np.int16).astype(np.int32))
+    return len(a) > 0 and (a >= 32000).mean() > limit
+
+
 def rms(chunk):
     import numpy as np
     a = np.frombuffer(chunk, dtype=np.int16).astype(np.float32)
@@ -833,6 +840,9 @@ async def listen():
             if e["data"] is not None and now - e["at"] < 0.3:
                 blocks_now[name] = e["data"]
         scores = {name: snr(rms(b), name) for name, b in blocks_now.items()}
+        for name, b in blocks_now.items():                # a distorting (maxed-out) mic garbles words: skip it
+            if name != "laptop" and clipped(b):
+                scores[name] = 0.0
         best = max(scores, key=scores.get)
         cur = current["mic"] if current["mic"] in scores else "laptop"
         if best != cur and scores[best] > scores[cur] * 1.5 and scores[best] > 2.5:
