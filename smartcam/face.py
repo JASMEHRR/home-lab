@@ -49,6 +49,15 @@ def feed(image, caption="EyeToy", rec=False):
                 q.put(msg)
 
 
+def build():
+    """Changes whenever the page files change, so an open window knows to reload itself."""
+    try:
+        return str(max(int(os.path.getmtime(os.path.join(ROOT, f))) for f in os.listdir(ROOT)
+                       if f.endswith((".html", ".js"))))
+    except OSError:
+        return "0"
+
+
 def state(name, text="", image=None, caption=""):
     """image: a data: URL to show in the camera pop-up (only sent with this message, not kept)."""
     _last.update(state=name, text=text, at=time.time())
@@ -137,7 +146,7 @@ class Handler(SimpleHTTPRequestHandler):
             _clients.append(q)
             _ever_viewed = True
         try:
-            q.put(json.dumps(_last))
+            q.put(json.dumps(dict(_last, build=build())))   # the page reloads itself when the build changes
             while True:
                 try:
                     msg = q.get(timeout=15)

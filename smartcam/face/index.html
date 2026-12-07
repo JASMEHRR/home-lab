@@ -375,7 +375,16 @@
   function connect() {
     var es = new EventSource('/events');
     es.onopen = function () { document.body.classList.remove('down'); };
-    es.onmessage = function (e) { try { show(JSON.parse(e.data)); } catch (_) {} };
+    es.onmessage = function (e) {
+      try {
+        var m = JSON.parse(e.data);
+        if (m.build) {                                   // the page was updated: load the new version
+          if (window.__build && window.__build !== m.build) { location.reload(); return; }
+          window.__build = m.build;
+        }
+        show(m);
+      } catch (_) {}
+    };
     es.onerror = function () { document.body.classList.add('down'); };
   }
   connect();
