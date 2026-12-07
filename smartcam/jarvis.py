@@ -435,7 +435,7 @@ QUESTION_MAX = 12.0                     # never record longer than this
 
 
 TARGET_LEVEL = 3000                    # speech loudness the recognisers like (int16 RMS)
-MAX_GAIN = 8.0                         # never boost more than this, so room hiss is not blown up
+MAX_GAIN = 16.0                        # boost far/quiet speech up to this much (room hiss stays below the wake check)
 
 
 def gain(pcm, factor=None):
@@ -812,16 +812,26 @@ async def listen():
     loop = asyncio.get_running_loop()
 
     second = {"data": None, "at": 0.0, "use": False}     # newest block from the plugged-in mic
+    floors = {"laptop": 50.0, "jack": 50.0}               # each mic's own background noise level
+
+    def snr(level, key):
+        """How far this block stands above that mic's own background, so a quiet mic isn't always the loser."""
+        f = floors[key]
+        if level < f * 1.5:
+            floors[key] = f * 0.97 + level * 0.03           # learn the background slowly from quiet moments
+        return level / max(floors[key], 1.0)
 
     def on_audio(data, frames, t, status):
-        """Every 0.1 s: pass on whichever mic hears better (sticks with one until the other is clearly louder)."""
+        """Every 0.1 s: pass on whichever mic hears you better, judged against its own background noise.
+        Sticks with one mic until the other is clearly better, so it doesn't flip mid-word."""
         data = bytes(data)
         other = second["data"]
+        a = snr(rms(data), "laptop")
         if other is not None and time.time() - second["at"] < 0.3:
-            a, b = rms(data), rms(other)
-            if second["use"] and a > b * 1.8:
+            b = snr(rms(other), "jack")
+            if second["use"] and a > b * 1.5:
                 second["use"] = False
-            elif not second["use"] and b > a * 1.8 and b > 150:
+            elif not second["use"] and b > a * 1.5 and b > 2.5:
                 second["use"] = True
             if second["use"]:
                 data = other
