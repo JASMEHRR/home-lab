@@ -64,7 +64,7 @@
   <section>
     <h2>Security</h2>
     <button type="button" id="cctv">Start CCTV</button>
-    <div class="live" id="live" hidden><div class="livepic"><img id="liveImg" alt="Live CCTV view"></div>
+    <div class="live" id="live" hidden><div class="livepic" id="livePic"></div>
       <div class="livecap"><span id="liveCap">CCTV</span><span class="rec"><i></i>Live</span></div></div>
   </section>
 
@@ -140,7 +140,7 @@
   poll(); setInterval(poll, 300);
 
   // live CCTV view: pictures only arrive while CCTV is on
-  var liveBox = document.getElementById('live'), liveImg = document.getElementById('liveImg'), lastUrl = null, busy = false;
+  var liveBox = document.getElementById('live'), liveImg = null, lastUrl = null, busy = false;
   function pollFeed() {
     if (busy || document.hidden) return; busy = true;
     fetch('/api/feed?k=' + encodeURIComponent(K), { cache: 'no-store' }).then(function (r) {
@@ -149,6 +149,7 @@
       return r.blob();
     }).then(function (b) {
       if (!b) return;
+      if (!liveImg) { liveImg = new Image(); liveImg.alt = 'Live CCTV view'; document.getElementById('livePic').appendChild(liveImg); }
       var url = URL.createObjectURL(b); liveImg.src = url; liveBox.hidden = false;
       if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = url;
       if (!cctvOn) { cctvOn = true; cctvBtn.textContent = 'Stop CCTV'; cctvBtn.classList.add('rec'); }
