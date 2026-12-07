@@ -31,6 +31,7 @@ import quips                         # noqa: E402
 import teach                         # noqa: E402
 import bridge                        # noqa: E402
 import phone                         # noqa: E402
+import ascend_link                   # noqa: E402
 import sounds                        # noqa: E402
 import effects                       # noqa: E402
 import face                          # noqa: E402
@@ -768,6 +769,7 @@ async def listen():
     face.state("idle", "Ready. Say Jarvis.")
     bridge.start()
     phone.start()
+    ascend_link.start()
 
     async def injected_questions():
         """Test questions from POST 127.0.0.1:8766/inject (no microphone needed)."""
