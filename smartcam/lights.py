@@ -48,6 +48,16 @@ def laptop_mic():
     return None
 
 
+def jack_mic():
+    """Index of a mic plugged into the laptop's jack ("Microphone (Realtek(R) Audio)"), or None."""
+    import sounddevice as sd
+    for i, d in enumerate(sd.query_devices()):
+        if (d["max_input_channels"] > 0 and "Realtek" in d["name"] and "Array" not in d["name"]
+                and sd.query_hostapis(d["hostapi"])["name"] == "MME"):
+            return i
+    return None
+
+
 def read_env():
     env = {}
     if os.path.isfile(ENV_PATH):

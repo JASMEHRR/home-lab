@@ -811,8 +811,24 @@ async def listen():
     blocks = asyncio.Queue()
     loop = asyncio.get_running_loop()
 
+    second = {"data": None, "at": 0.0, "use": False}     # newest block from the plugged-in mic
+
     def on_audio(data, frames, t, status):
-        loop.call_soon_threadsafe(blocks.put_nowait, bytes(data))
+        """Every 0.1 s: pass on whichever mic hears better (sticks with one until the other is clearly louder)."""
+        data = bytes(data)
+        other = second["data"]
+        if other is not None and time.time() - second["at"] < 0.3:
+            a, b = rms(data), rms(other)
+            if second["use"] and a > b * 1.8:
+                second["use"] = False
+            elif not second["use"] and b > a * 1.8 and b > 150:
+                second["use"] = True
+            if second["use"]:
+                data = other
+        loop.call_soon_threadsafe(blocks.put_nowait, data)
+
+    def on_second(data, frames, t, status):
+        second["data"], second["at"] = bytes(data), time.time()
 
     print('Listening. Say "Jarvis" and a question. Ctrl+C to stop.', flush=True)
 
@@ -826,7 +842,18 @@ async def listen():
                     await asyncio.to_thread(stop_cctv)     # finish the video files and turn the cameras off
                 os._exit(0)
     asyncio.create_task(stop_when_window_closes())
-    with sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600, dtype="int16", channels=1, callback=on_audio):
+    import contextlib
+    jack = lights.jack_mic()
+    with contextlib.ExitStack() as mics:
+        mics.enter_context(sd.RawInputStream(device=lights.laptop_mic(), samplerate=RATE, blocksize=1600,
+                                             dtype="int16", channels=1, callback=on_audio))
+        if jack is not None:
+            try:
+                mics.enter_context(sd.RawInputStream(device=jack, samplerate=RATE, blocksize=1600,
+                                                     dtype="int16", channels=1, callback=on_second))
+                print("Mics: laptop + plugged-in mic (uses whichever hears you better)", flush=True)
+            except Exception as e:
+                print("Mics: plugged-in mic not usable:", e, flush=True)
         busy_until, follow_until, phrase, noise = 0.0, 0.0, bytearray(), 300.0
         agc = AutoGain()
         while True:
