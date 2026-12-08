@@ -173,10 +173,7 @@
 
   document.getElementById('ask').addEventListener('submit', function (e) {
     e.preventDefault(); var q = document.getElementById('q'), t = q.value.trim(); if (!t) return;
-    var loud = confirm('Should Jarvis say the answer out loud in the room?
-
-OK = speak in the room
-Cancel = only on my phone');
+    var loud = confirm('Should Jarvis say the answer out loud in the room?\n\nOK = speak in the room\nCancel = only on my phone');
     api('/api/cmd', { text: t, silent: !loud }).then(function () { toast(loud ? 'Asked (speaking in the room)' : 'Asked (phone only)'); }).catch(function () { toast('Jarvis is not reachable'); });
     q.value = ''; document.getElementById('reply').textContent = 'Jarvis is thinking...';
   });
