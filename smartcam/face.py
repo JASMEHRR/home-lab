@@ -23,10 +23,29 @@ COMMANDS = []                          # button presses waiting for jarvis.py
 MICS = {"list": lambda: [], "set": lambda name, on: None}   # filled in by jarvis.py
 
 
+CAM_CHOICES = ("both", "eyetoy", "laptop")
+
+
+def cctv_cams():
+    """Which cameras CCTV uses (Settings, phone page, Ascend): both, eyetoy or laptop."""
+    import lights
+    v = lights.read_env().get("JARVIS_CCTV_CAMS", "both").lower()
+    return v if v in CAM_CHOICES else "both"
+
+
+def cctv_sources():
+    c = cctv_cams()
+    return ("eyetoy", "laptop") if c == "both" else (c,)
+
+
 def run_text(text):
     """A button or page sent text. "light effects on/off" flips the switch here; anything else goes to Jarvis."""
     text = str(text)[:200]
     t = text.strip().lower()
+    if t.startswith("cctv cameras ") and t[13:] in CAM_CHOICES:
+        import lights
+        lights.save_env_value("JARVIS_CCTV_CAMS", t[13:])
+        return
     if t in ("light effects on", "light effects off"):
         import effects
         effects.set_fx(t.endswith("on"))
@@ -123,7 +142,7 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/lightfx":                   # settings panel: is the light effects switch on?
             import effects
-            body = json.dumps({"on": effects.fx_enabled()}).encode()
+            body = json.dumps({"on": effects.fx_enabled(), "cams": cctv_cams()}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()

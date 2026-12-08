@@ -158,6 +158,8 @@
   @media (max-width: 1100px) { .cam { top: clamp(76px, 12vh, 120px); bottom: auto; width: min(300px, 38vw); } }
   @media (max-width: 600px) { .cam { width: min(220px, 50vw); } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .seg button[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: #04101a; }
 </style>
 </head>
 <body>
@@ -192,6 +194,9 @@
     <div id="micList"></div>
     <div class="mic" id="fxRow"><span class="nm">Light effects<br><small class="hint">Claude Code blinks and the flicker while I talk</small></span>
       <button type="button" class="switch" role="switch" id="fxSwitch" aria-label="Light effects" aria-checked="true"></button></div>
+    <div class="mic"><span class="nm">CCTV cameras<br><small class="hint">Used the next time CCTV starts</small></span></div>
+    <div class="seg" id="camSeg" role="group" aria-label="CCTV cameras">
+      <button type="button" data-cam="both">Both</button><button type="button" data-cam="eyetoy">EyeToy</button><button type="button" data-cam="laptop">Laptop</button></div>
     <div class="phone" id="phoneBox"></div>
   </div>
 </div>
@@ -314,6 +319,11 @@
     sw.setAttribute('aria-checked', on ? 'true' : 'false');
     fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'light effects ' + (on ? 'on' : 'off') }) });
   });
+  var camAt = 0;
+  function showCams(c) { document.querySelectorAll('#camSeg [data-cam]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.cam === c ? 'true' : 'false'); }); }
+  document.querySelectorAll('#camSeg [data-cam]').forEach(function (b) {
+    b.addEventListener('click', function () { camAt = Date.now(); showCams(b.dataset.cam); (function (t) { fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: t }) }); })('cctv cameras ' + b.dataset.cam); });
+  });
   function pollMics() {
     fetch('/mics', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(drawMics).catch(function () {});
   }
@@ -321,6 +331,7 @@
     settings.classList.add('show'); pollMics(); micTimer = setInterval(pollMics, 250);
     fetch('/lightfx', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (f) {
       document.getElementById('fxSwitch').setAttribute('aria-checked', f.on ? 'true' : 'false');
+      if (f.cams) showCams(f.cams);
     }).catch(function () {});
     fetch('/phone-link', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
       var box = document.getElementById('phoneBox'); box.innerHTML = '';

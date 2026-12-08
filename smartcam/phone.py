@@ -94,7 +94,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         elif path == "/api/status":
             import effects
-            self._json({"state": face._last.get("state"), "text": face._last.get("text", ""), "lightFx": effects.fx_enabled()})
+            self._json({"state": face._last.get("state"), "text": face._last.get("text", ""), "lightFx": effects.fx_enabled(), "cams": face.cctv_cams()})
         else:
             self._json({"error": "not found"}, 404)
 

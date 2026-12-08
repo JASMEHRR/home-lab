@@ -62,7 +62,7 @@ def state():
         mics = []
     return {
         "state": last.get("state", ""), "text": last.get("text", ""),
-        "cctv": bool(feed_fresh), "lightFx": effects.fx_enabled(), "caption": face.LAST_FEED["caption"] if feed_fresh else "", "mics": mics,
+        "cctv": bool(feed_fresh), "lightFx": effects.fx_enabled(), "cams": face.cctv_cams(), "caption": face.LAST_FEED["caption"] if feed_fresh else "", "mics": mics,
     }, (face.LAST_FEED["image"] if feed_fresh else None)
 
 

@@ -49,6 +49,8 @@
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #111a2e; border: 1px solid var(--line);
     padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; }
   .toast.show { opacity: 1; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .seg button[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: #04101a; }
 </style>
 </head>
 <body>
@@ -71,6 +73,9 @@
   <section>
     <h2>Security</h2>
     <button type="button" id="cctv">Start CCTV</button>
+    <p class="hint">Cameras (used the next time CCTV starts)</p>
+    <div class="seg" id="camSeg" role="group" aria-label="CCTV cameras">
+      <button type="button" data-cam="both">Both</button><button type="button" data-cam="eyetoy">EyeToy</button><button type="button" data-cam="laptop">Laptop</button></div>
     <div class="live" id="live" hidden><div class="livepic" id="livePic"></div>
       <div class="livecap"><span id="liveCap">CCTV</span><span class="rec"><i></i>Live</span></div></div>
   </section>
@@ -122,6 +127,11 @@
     e.preventDefault(); var q = document.getElementById('q'), t = q.value.trim(); if (!t) return;
     cmd(t, 'Asked'); q.value = ''; document.getElementById('reply').textContent = 'Jarvis is thinking...';
   });
+  var camAt = 0;
+  function showCams(c) { document.querySelectorAll('#camSeg [data-cam]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.cam === c ? 'true' : 'false'); }); }
+  document.querySelectorAll('#camSeg [data-cam]').forEach(function (b) {
+    b.addEventListener('click', function () { camAt = Date.now(); showCams(b.dataset.cam); cmd('cctv cameras ' + b.dataset.cam); });
+  });
   var fx = document.getElementById('fxSwitch'), fxAt = 0;
   fx.addEventListener('click', function () {
     var on = fx.getAttribute('aria-checked') !== 'true'; fxAt = Date.now();
@@ -130,6 +140,7 @@
   setInterval(function () {                       // show what Jarvis is saying or doing
     api('/api/status').then(function (r) { return r.json(); }).then(function (s) {
       if (s.text) document.getElementById('reply').textContent = s.text;
+      if (s.cams && Date.now() - camAt > 3000) showCams(s.cams);
       if (typeof s.lightFx === 'boolean' && Date.now() - fxAt > 3000) fx.setAttribute('aria-checked', s.lightFx ? 'true' : 'false');
     }).catch(function () {});
   }, 1000);

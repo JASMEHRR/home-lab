@@ -214,6 +214,11 @@ def _primary():
     return None
 
 
+def roommates():
+    """People CCTV ignores completely (JARVIS_ROOMMATES in .env, comma separated): no warning, no count."""
+    return {n.strip().lower() for n in lights.read_env().get("JARVIS_ROOMMATES", "").split(",") if n.strip()}
+
+
 async def start_cctv():
     """Switches BOTH cameras on (EyeToy and laptop), each recording its own video. The live panel and the
     stranger photos use whichever camera can see someone. True if at least one camera gives pictures."""
@@ -224,7 +229,7 @@ async def start_cctv():
     folder = os.path.join(os.path.dirname(HERE), "captures", "cctv")
     os.makedirs(folder, exist_ok=True)
     stamp = time.strftime("cctv_%Y%m%d_%H%M%S")
-    for source in ("eyetoy", "laptop"):
+    for source in face.cctv_sources():
         label = "EyeToy" if source == "eyetoy" else "Laptop camera"
 
         def feed(picture, source=source, label=label):
@@ -823,6 +828,8 @@ async def listen():
                     if report:
                         await asyncio.sleep(4)
                         await speak(fx, report, effect=False)
+                elif name.lower() in roommates():
+                    print(f"  CCTV: {name} (roommate) is here, ignored", flush=True)
                 else:
                     GUARD["visitors"] += 1
                     print(f"  CCTV: {name} came in", flush=True)
