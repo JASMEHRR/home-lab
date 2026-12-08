@@ -28,6 +28,30 @@ def key():
     return k
 
 
+def passkey():
+    """Second secret, typed once on the phone (JARVIS_PHONE_PASS in .env, made on first run)."""
+    k = lights.read_env().get("JARVIS_PHONE_PASS")
+    if not k:
+        k = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(8))
+        lights.save_env_value("JARVIS_PHONE_PASS", k)
+    return k
+
+
+def play_announce(path):
+    """Plays a voice note from the phone out of the laptop speakers, then deletes it."""
+    import subprocess
+    try:
+        subprocess.run(["ffplay", "-nodisp", "-autoexit", "-loglevel", "quiet", path], timeout=90,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as e:
+        print("Announce failed:", e, flush=True)
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def lan_ip():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         try:
@@ -50,7 +74,13 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(urlparse(self.path).query)
         given = (q.get("k") or [""])[0] or self.headers.get("X-Key", "")
         if secrets.compare_digest(given, key()):
-            return True
+            if not urlparse(self.path).path.startswith("/api/"):
+                return True
+            if secrets.compare_digest(self.headers.get("X-Pass", ""), passkey()):
+                return True
+            self.send_response(401)                    # page asks for the passkey
+            self.end_headers()
+            return False
         self.send_response(403)
         self.end_headers()
         return False
@@ -102,6 +132,16 @@ class Handler(BaseHTTPRequestHandler):
         if not self._ok():
             return
         path = urlparse(self.path).path
+        if path == "/api/announce":                   # hold-to-talk voice note, played in the room
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            if not 0 < n <= 3_000_000:
+                return self._json({"error": "too big"}, 413)
+            import tempfile
+            fd, tmp = tempfile.mkstemp(suffix=".webm")
+            with os.fdopen(fd, "wb") as f:
+                f.write(self.rfile.read(n))
+            threading.Thread(target=play_announce, args=(tmp,), daemon=True).start()
+            return self._json({"ok": True})
         try:
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
         except ValueError:

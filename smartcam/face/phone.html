@@ -106,9 +106,41 @@
 <script>
 (function () {
   var K = new URLSearchParams(location.search).get('k') || '';
-  function api(path, body) {
-    return fetch(path + '?k=' + encodeURIComponent(K), body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
+  var asking = false;
+  function pass() { return localStorage.getItem('jarvisPass') || ''; }
+  function raw(path, opts) {
+    opts = opts || { cache: 'no-store' }; opts.headers = Object.assign({}, opts.headers, { 'X-Pass': pass() });
+    return fetch(path + '?k=' + encodeURIComponent(K), opts).then(function (r) {
+      if (r.status === 401 && !asking) {
+        asking = true; var p = prompt('Jarvis passkey'); asking = false;
+        if (p) { localStorage.setItem('jarvisPass', p.trim()); return raw(path, opts); }
+      }
+      return r;
+    });
   }
+  function api(path, body) {
+    return raw(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : null);
+  }
+  var talk = document.getElementById('talk'), rec = null, chunks = [];
+  function startTalk(e) {
+    e.preventDefault();
+    if (!navigator.mediaDevices) { toast('Mic needs the https link'); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (st) {
+      chunks = []; rec = new MediaRecorder(st);
+      rec.ondataavailable = function (ev) { if (ev.data.size) chunks.push(ev.data); };
+      rec.onstop = function () {
+        st.getTracks().forEach(function (t) { t.stop(); });
+        var blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
+        if (blob.size < 2000) { toast('Too short'); return; }
+        raw('/api/announce', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: blob })
+          .then(function (r) { toast(r.ok ? 'Playing in the room' : 'Not sent'); }).catch(function () { toast('Jarvis is not reachable'); });
+      };
+      rec.start(); talk.textContent = 'Listening... let go to send';
+    }).catch(function () { toast('Mic blocked'); });
+  }
+  function stopTalk() { if (rec && rec.state === 'recording') rec.stop(); talk.textContent = 'Hold to talk'; }
+  talk.addEventListener('pointerdown', startTalk);
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { talk.addEventListener(ev, stopTalk); });
   var toastTimer;
   function toast(t) { var el = document.getElementById('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.classList.remove('show'); }, 1800); }
   function cmd(text, said) { api('/api/cmd', { text: text }).then(function () { toast(said || 'Sent'); }).catch(function () { toast('Jarvis is not reachable'); }); }
@@ -180,7 +212,7 @@
   var liveBox = document.getElementById('live'), liveImg = null, lastUrl = null, busy = false;
   function pollFeed() {
     if (busy || document.hidden) return; busy = true;
-    fetch('/api/feed?k=' + encodeURIComponent(K), { cache: 'no-store' }).then(function (r) {
+    raw('/api/feed').then(function (r) {
       if (r.status !== 200) { liveBox.hidden = true; return null; }
       document.getElementById('liveCap').textContent = r.headers.get('X-Caption') || 'CCTV';
       return r.blob();
