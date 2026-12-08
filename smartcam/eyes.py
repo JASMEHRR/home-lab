@@ -51,6 +51,24 @@ def looks_corrupt(frame):
 
 MIN_FACE = 40                           # pixels; smaller "faces" are usually shadows or objects
 STRANGER_CHECKS = 3                     # unrecognised face in this many checks in a row (~1.5 s) before alarming
+MOTION_HOLD = 10.0                      # CCTV keeps recording this long after the last movement
+MOTION_PIXELS = 0.004                   # share of the picture that must change to count as movement
+
+
+class MotionCheck:
+    """Says whether something moved since the last picture (small greyscale compare, ignores light flicker)."""
+    def __init__(self):
+        self.prev = None
+
+    def moved(self, frame):
+        g = cv2.GaussianBlur(cv2.cvtColor(cv2.resize(frame, (160, 120)), cv2.COLOR_BGR2GRAY), (5, 5), 0)
+        prev, self.prev = self.prev, g
+        if prev is None:
+            return False
+        changed = cv2.threshold(cv2.absdiff(prev, g), 25, 255, cv2.THRESH_BINARY)[1]
+        return cv2.countNonZero(changed) > MOTION_PIXELS * changed.size
+
+
 SEGMENT = 60.0                          # CCTV video is saved in 1-minute files, so a crash loses at most a minute
 
 
@@ -166,8 +184,7 @@ class EyeToyWatcher(threading.Thread):
             nonlocal part
             part += 1
             return eyetoy.Recorder(f"{self.record_path}_part{part:02d}.mp4")
-        if self.record_path:
-            recorder = new_recorder()
+        motion, last_move = MotionCheck(), 0.0             # CCTV records only while something moves
         bad_run = 0
         next_look = next_feed = 0.0
         try:
@@ -192,6 +209,18 @@ class EyeToyWatcher(threading.Thread):
                 bad_run = 0
                 self.frame = frame
                 now = time.time()
+                if self.record_path:
+                    if motion.moved(frame):
+                        last_move = now
+                        if recorder is None:
+                            print(f"CCTV {self.source}: movement, recording", flush=True)
+                            recorder = new_recorder()
+                    elif recorder is not None and now - last_move > MOTION_HOLD:
+                        path, frames = recorder.stop()
+                        if frames:
+                            self.recorded_files.append(path)
+                        recorder = None
+                        print(f"CCTV {self.source}: still, stopped recording", flush=True)
                 if recorder is not None:
                     try:
                         recorder.add(frame, now)
