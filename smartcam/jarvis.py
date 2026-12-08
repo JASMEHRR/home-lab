@@ -215,7 +215,7 @@ def _primary():
 
 
 def roommates():
-    """People CCTV ignores completely (JARVIS_ROOMMATES in .env, comma separated): no warning, no count."""
+    """Roommates (JARVIS_ROOMMATES in .env, comma separated): when one walks in, CCTV stops and Jarvis welcomes them back."""
     return {n.strip().lower() for n in lights.read_env().get("JARVIS_ROOMMATES", "").split(",") if n.strip()}
 
 
@@ -828,8 +828,11 @@ async def listen():
                     if report:
                         await asyncio.sleep(4)
                         await speak(fx, report, effect=False)
-                elif name.lower() in roommates():
-                    print(f"  CCTV: {name} (roommate) is here, ignored", flush=True)
+                elif name.lower() in roommates():          # a roommate is home: CCTV off, say hi
+                    print(f"  CCTV: {name} (roommate) is home, stopping CCTV", flush=True)
+                    end_guard()
+                    face.state("idle", f"Welcome back, {name}. CCTV off.")
+                    await speak(fx, f"Welcome back, {name}.", effect=False)
                 else:
                     GUARD["visitors"] += 1
                     print(f"  CCTV: {name} came in", flush=True)
