@@ -16,6 +16,7 @@ import urllib.request
 import effects
 import face
 import lights
+import tunnel
 
 URL = "https://ascend-delta-sage.vercel.app/api/home/sync"
 FAST, SLOW = 1.0, 12.0
@@ -62,7 +63,7 @@ def state():
         mics = []
     return {
         "state": last.get("state", ""), "text": last.get("text", ""),
-        "cctv": bool(feed_fresh), "lightFx": effects.fx_enabled(), "cams": face.cctv_cams(), "caption": face.LAST_FEED["caption"] if feed_fresh else "", "mics": mics,
+        "cctv": bool(feed_fresh), "lightFx": effects.fx_enabled(), "cams": face.cctv_cams(), "phoneLink": tunnel.link(), "caption": face.LAST_FEED["caption"] if feed_fresh else "", "mics": mics,
     }, (face.LAST_FEED["image"] if feed_fresh else None)
 
 

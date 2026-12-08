@@ -32,6 +32,7 @@ import teach                         # noqa: E402
 import bridge                        # noqa: E402
 import phone                         # noqa: E402
 import ascend_link                   # noqa: E402
+import tunnel                         # noqa: E402
 import cleanup                       # noqa: E402
 import sounds                        # noqa: E402
 import effects                       # noqa: E402
@@ -775,6 +776,7 @@ async def listen():
     face.state("idle", "Ready. Say Jarvis.")
     bridge.start()
     phone.start()
+    tunnel.start()
     ascend_link.start()
     cleanup.start()
 
