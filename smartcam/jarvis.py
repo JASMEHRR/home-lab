@@ -422,6 +422,11 @@ async def speak(fx, line, effect=True):
         print("  stopped from the orb, not speaking", flush=True)
         face.state("idle", "Stopped.")
         return 0.0
+    if time.time() < face.SILENT["until"]:              # asked from the phone, "only on my phone"
+        face.SILENT["until"] = 0
+        face.state("idle", line)
+        print(f"  silent (phone only): {line}", flush=True)
+        return 0.0
     SPOKEN.append((time.time(), line))
     del SPOKEN[:-5]
     on_echo = await asyncio.to_thread(echo.say_now, line)

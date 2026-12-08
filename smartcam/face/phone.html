@@ -63,6 +63,11 @@
     <p class="hint">Hold, speak, let go. It plays on the laptop speakers.</p>
   </section>
   <section>
+    <h2>Laptop volume <span id="volNum" class="hint"></span></h2>
+    <div class="row"><input type="range" id="vol" min="0" max="100" step="5" style="flex:1" aria-label="Laptop volume">
+      <button type="button" id="mute" aria-pressed="false">Mute</button></div>
+  </section>
+  <section>
     <h2>Ask Jarvis</h2>
     <form class="row" id="ask"><input id="q" placeholder="Type, or tap the keyboard mic" autocomplete="off" maxlength="200" enterkeyhint="send">
       <button type="submit" class="primary">Send</button></form>
@@ -166,7 +171,12 @@
 
   document.getElementById('ask').addEventListener('submit', function (e) {
     e.preventDefault(); var q = document.getElementById('q'), t = q.value.trim(); if (!t) return;
-    cmd(t, 'Asked'); q.value = ''; document.getElementById('reply').textContent = 'Jarvis is thinking...';
+    var loud = confirm('Should Jarvis say the answer out loud in the room?
+
+OK = speak in the room
+Cancel = only on my phone');
+    api('/api/cmd', { text: t, silent: !loud }).then(function () { toast(loud ? 'Asked (speaking in the room)' : 'Asked (phone only)'); }).catch(function () { toast('Jarvis is not reachable'); });
+    q.value = ''; document.getElementById('reply').textContent = 'Jarvis is thinking...';
   });
   var camAt = 0;
   function showCams(c) { document.querySelectorAll('#camSeg [data-cam]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.cam === c ? 'true' : 'false'); }); }
@@ -178,10 +188,21 @@
     var on = fx.getAttribute('aria-checked') !== 'true'; fxAt = Date.now();
     fx.setAttribute('aria-checked', on ? 'true' : 'false'); cmd('light effects ' + (on ? 'on' : 'off'), on ? 'Light effects on' : 'Light effects off');
   });
+  var vol = document.getElementById('vol'), muteB = document.getElementById('mute'), volAt = 0;
+  function showVol(v) {
+    if (!v || Date.now() - volAt < 3000) return;
+    vol.value = v.level; muteB.setAttribute('aria-pressed', v.muted ? 'true' : 'false');
+    muteB.textContent = v.muted ? 'Unmute' : 'Mute';
+    document.getElementById('volNum').textContent = v.muted ? '(muted)' : '(' + v.level + '%)';
+  }
+  function setVol(body) { volAt = Date.now(); api('/api/volume', body).then(function (r) { return r.json(); }).then(function (v) { volAt = 0; showVol(v); }).catch(function () { toast('Not changed'); }); }
+  vol.addEventListener('change', function () { setVol({ level: +vol.value }); });
+  muteB.addEventListener('click', function () { setVol({ muted: muteB.getAttribute('aria-pressed') !== 'true' }); });
   setInterval(function () {                       // show what Jarvis is saying or doing
     api('/api/status').then(function (r) { return r.json(); }).then(function (s) {
       if (s.text) document.getElementById('reply').textContent = s.text;
       if (s.cams && Date.now() - camAt > 3000) showCams(s.cams);
+      showVol(s.volume);
       if (typeof s.lightFx === 'boolean' && Date.now() - fxAt > 3000) fx.setAttribute('aria-checked', s.lightFx ? 'true' : 'false');
     }).catch(function () {});
   }, 1000);

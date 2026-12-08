@@ -38,7 +38,10 @@ def cctv_sources():
     return ("eyetoy", "laptop") if c == "both" else (c,)
 
 
-def run_text(text):
+SILENT = {"until": 0.0}                                  # phone asked "don't speak in the room"
+
+
+def run_text(text, silent=False):
     """A button or page sent text. "light effects on/off" flips the switch here; anything else goes to Jarvis."""
     text = str(text)[:200]
     t = text.strip().lower()
@@ -57,6 +60,9 @@ def run_text(text):
             with _lock:
                 SIGNALS.append("clear")
         return
+    if silent:
+        import time
+        SILENT["until"] = time.time() + 45            # long enough for Jarvis to answer
     with _lock:
         COMMANDS.append(text)
 

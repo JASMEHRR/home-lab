@@ -124,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
         elif path == "/api/status":
             import effects
-            self._json({"state": face._last.get("state"), "text": face._last.get("text", ""), "lightFx": effects.fx_enabled(), "cams": face.cctv_cams()})
+            self._json({"state": face._last.get("state"), "text": face._last.get("text", ""), "lightFx": effects.fx_enabled(), "cams": face.cctv_cams(), "volume": __import__("volume").get()})
         else:
             self._json({"error": "not found"}, 404)
 
@@ -150,8 +150,18 @@ class Handler(BaseHTTPRequestHandler):
             face.MICS["set"](str(data.get("name", "")), bool(data.get("on", True)))
             self._json({"ok": True})
         elif path == "/api/cmd":
-            face.run_text(data.get("text", ""))
+            face.run_text(data.get("text", ""), silent=data.get("silent") is True)
             self._json({"ok": True})
+        elif path == "/api/volume":                    # laptop speakers: {"level": 0-100} and/or {"muted": bool}
+            import volume
+            try:
+                if "level" in data:
+                    volume.set_level(int(data["level"]))
+                if "muted" in data:
+                    volume.set_mute(data["muted"] is True)
+            except (ValueError, TypeError, OSError):
+                return self._json({"error": "bad volume"}, 400)
+            self._json(volume.get() or {})
         else:
             self._json({"error": "not found"}, 404)
 
