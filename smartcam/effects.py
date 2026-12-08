@@ -282,9 +282,9 @@ class Effects:
     SIGNAL_LOOKS = {
         # name: (hue, saturation, blinks, on seconds, off seconds)
         "permission": (38, 95, 3, 0.5, 0.35),    # amber: Claude needs your OK
-        "done": (130, 80, 2, 0.6, 0.3),          # green: task finished
-        "waiting": (220, 90, 2, 0.9, 0.6),       # blue: waiting for you / stuck
-        "error": (300, 90, 4, 0.25, 0.2),        # magenta: something went wrong
+        "done": (120, 90, 2, 0.6, 0.3),          # green: finished / stopped
+        "waiting": (38, 95, 3, 0.5, 0.35),       # amber: asking you a question / waiting for you
+        "error": (0, 100, 4, 0.25, 0.2),         # red: something went wrong
     }
 
     async def signal(self, name):

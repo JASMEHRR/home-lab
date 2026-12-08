@@ -3,7 +3,7 @@ Light signals for Claude Code (called by hooks in ~/.claude/settings.json):
 
     python claude_light.py permission | done | waiting | error
 
-amber blinks = Claude needs your permission, green = finished, blue = waiting for you, magenta = error.
+amber = Claude needs you (permission or a question), green = finished or stopped, red = error.
 If Jarvis is running it does the blinking (on his own strip connection); otherwise this talks to the strip itself.
 The same signal is not repeated within 15 s, so a burst of failing tools gives one blink, not twenty.
 Never blocks Claude Code: any problem is silently ignored.
