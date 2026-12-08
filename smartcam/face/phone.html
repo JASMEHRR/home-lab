@@ -85,6 +85,8 @@
       <button type="button" data-cmd="chill mode">Chill</button>
       <button type="button" data-cmd="music mode">Music</button>
     </div>
+    <div class="mic"><span class="nm">Light effects<br><span class="hint">Claude Code blinks and the flicker while Jarvis talks</span></span>
+      <button type="button" class="switch" role="switch" id="fxSwitch" aria-label="Light effects" aria-checked="true"></button></div>
   </section>
 
   <section>
@@ -120,9 +122,15 @@
     e.preventDefault(); var q = document.getElementById('q'), t = q.value.trim(); if (!t) return;
     cmd(t, 'Asked'); q.value = ''; document.getElementById('reply').textContent = 'Jarvis is thinking...';
   });
+  var fx = document.getElementById('fxSwitch'), fxAt = 0;
+  fx.addEventListener('click', function () {
+    var on = fx.getAttribute('aria-checked') !== 'true'; fxAt = Date.now();
+    fx.setAttribute('aria-checked', on ? 'true' : 'false'); cmd('light effects ' + (on ? 'on' : 'off'), on ? 'Light effects on' : 'Light effects off');
+  });
   setInterval(function () {                       // show what Jarvis is saying or doing
     api('/api/status').then(function (r) { return r.json(); }).then(function (s) {
       if (s.text) document.getElementById('reply').textContent = s.text;
+      if (typeof s.lightFx === 'boolean' && Date.now() - fxAt > 3000) fx.setAttribute('aria-checked', s.lightFx ? 'true' : 'false');
     }).catch(function () {});
   }, 1000);
 

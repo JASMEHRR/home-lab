@@ -48,6 +48,8 @@ def direct(name):
     sys.path.insert(0, LIBS)
     sys.path.insert(0, HERE)
     import effects
+    if not effects.fx_enabled():
+        return
 
     async def go():
         fx = effects.Effects()

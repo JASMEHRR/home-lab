@@ -13,6 +13,7 @@ import threading
 import time
 import urllib.request
 
+import effects
 import face
 import lights
 
@@ -61,7 +62,7 @@ def state():
         mics = []
     return {
         "state": last.get("state", ""), "text": last.get("text", ""),
-        "cctv": bool(feed_fresh), "caption": face.LAST_FEED["caption"] if feed_fresh else "", "mics": mics,
+        "cctv": bool(feed_fresh), "lightFx": effects.fx_enabled(), "caption": face.LAST_FEED["caption"] if feed_fresh else "", "mics": mics,
     }, (face.LAST_FEED["image"] if feed_fresh else None)
 
 
@@ -79,8 +80,7 @@ def loop(key):
                 if c.get("kind") == "mic":
                     face.MICS["set"](str(c.get("name", "")), bool(c.get("on")))
                 elif c.get("text"):
-                    with face._lock:
-                        face.COMMANDS.append(str(c["text"])[:200])
+                    face.run_text(c["text"])
         except Exception as e:
             print("Ascend link:", type(e).__name__, str(e)[:120], flush=True)
             viewing = False

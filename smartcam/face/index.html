@@ -190,6 +190,8 @@
     <div class="ptop"><h2 id="setTitle">Microphones</h2><button type="button" id="setClose" aria-label="Close settings">Close</button></div>
     <p class="hint">Talk and watch the bars: a mic whose bar moves can hear you. Every mic that's on listens for "Jarvis" on its own.</p>
     <div id="micList"></div>
+    <div class="mic" id="fxRow"><span class="nm">Light effects<br><small class="hint">Claude Code blinks and the flicker while I talk</small></span>
+      <button type="button" class="switch" role="switch" id="fxSwitch" aria-label="Light effects" aria-checked="true"></button></div>
     <div class="phone" id="phoneBox"></div>
   </div>
 </div>
@@ -307,11 +309,19 @@
       row.querySelector('.bar i').style.width = Math.round(m.level * 100) + '%';
     });
   }
+  document.getElementById('fxSwitch').addEventListener('click', function () {
+    var sw = this, on = sw.getAttribute('aria-checked') !== 'true';
+    sw.setAttribute('aria-checked', on ? 'true' : 'false');
+    fetch('/cmd', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'light effects ' + (on ? 'on' : 'off') }) });
+  });
   function pollMics() {
     fetch('/mics', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(drawMics).catch(function () {});
   }
   document.getElementById('setBtn').addEventListener('click', function () {
     settings.classList.add('show'); pollMics(); micTimer = setInterval(pollMics, 250);
+    fetch('/lightfx', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (f) {
+      document.getElementById('fxSwitch').setAttribute('aria-checked', f.on ? 'true' : 'false');
+    }).catch(function () {});
     fetch('/phone-link', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (p) {
       var box = document.getElementById('phoneBox'); box.innerHTML = '';
       if (!p.url) { box.innerHTML = '<p class="hint">Phone setup isn\'t available on this network.</p>'; return; }

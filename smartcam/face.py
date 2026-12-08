@@ -23,6 +23,18 @@ COMMANDS = []                          # button presses waiting for jarvis.py
 MICS = {"list": lambda: [], "set": lambda name, on: None}   # filled in by jarvis.py
 
 
+def run_text(text):
+    """A button or page sent text. "light effects on/off" flips the switch here; anything else goes to Jarvis."""
+    text = str(text)[:200]
+    t = text.strip().lower()
+    if t in ("light effects on", "light effects off"):
+        import effects
+        effects.set_fx(t.endswith("on"))
+        return
+    with _lock:
+        COMMANDS.append(text)
+
+
 def take_commands():
     with _lock:
         items, COMMANDS[:] = list(COMMANDS), []
@@ -99,8 +111,7 @@ class Handler(SimpleHTTPRequestHandler):
         elif self.path == "/cmd":                     # buttons on the face: run a command as if he said it
             try:
                 data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
-                with _lock:
-                    COMMANDS.append(str(data.get("text", ""))[:200])
+                run_text(data.get("text", ""))
                 self.send_response(204)
             except ValueError:
                 self.send_response(400)
@@ -110,6 +121,14 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
 
     def do_GET(self):
+        if self.path == "/lightfx":                   # settings panel: is the light effects switch on?
+            import effects
+            body = json.dumps({"on": effects.fx_enabled()}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/phone-link":                # settings panel: the private link for the phone page
             import phone
             body = json.dumps({"url": phone.link()}).encode()

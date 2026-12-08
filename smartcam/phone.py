@@ -93,7 +93,8 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
         elif path == "/api/status":
-            self._json({"state": face._last.get("state"), "text": face._last.get("text", "")})
+            import effects
+            self._json({"state": face._last.get("state"), "text": face._last.get("text", ""), "lightFx": effects.fx_enabled()})
         else:
             self._json({"error": "not found"}, 404)
 
@@ -109,8 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             face.MICS["set"](str(data.get("name", "")), bool(data.get("on", True)))
             self._json({"ok": True})
         elif path == "/api/cmd":
-            with face._lock:
-                face.COMMANDS.append(str(data.get("text", ""))[:200])
+            face.run_text(data.get("text", ""))
             self._json({"ok": True})
         else:
             self._json({"error": "not found"}, 404)

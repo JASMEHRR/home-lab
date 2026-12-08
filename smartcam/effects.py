@@ -14,6 +14,16 @@ import random
 import time
 
 import lights
+
+
+def fx_enabled():
+    """The light effects switch (Settings, phone page, Ascend): Claude Code blinks and the talking flicker.
+    Plain light commands (on, off, modes) work either way."""
+    return lights.read_env().get("JARVIS_LIGHT_FX", "on").lower() != "off"
+
+
+def set_fx(on):
+    lights.save_env_value("JARVIS_LIGHT_FX", "on" if on else "off")
 from kasa import Credentials, Discover, Module
 
 COLOURS = {
@@ -190,7 +200,7 @@ class Effects:
         """While Jarvis speaks: a voice-like flicker in the current colour (quick, uneven brightness jumps, like
         syllables), then back to the usual brightness. Lights that are off stay off; built-in effects and music
         mode are left alone."""
-        if not await self.ensure():
+        if not fx_enabled() or not await self.ensure():
             return
         await self.refresh()
         if self.effect_on or self.mode == "music":
@@ -280,7 +290,7 @@ class Effects:
     async def signal(self, name):
         """Blinks a status colour a few times, then puts the lights back exactly as they were."""
         look = self.SIGNAL_LOOKS.get(name)
-        if look is None or not await self.ensure():
+        if look is None or not fx_enabled() or not await self.ensure():
             return False
         await self.refresh()
         before = self.snapshot()
