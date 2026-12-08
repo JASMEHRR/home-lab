@@ -96,7 +96,7 @@
       <button type="button" data-cmd="music mode">Music</button>
       <button type="button" data-cmd="clear claude light">Clear Claude light</button>
     </div>
-    <div class="mic"><span class="nm">Light effects<br><span class="hint">Claude Code blinks and the flicker while Jarvis talks</span></span>
+    <div class="mic"><span class="nm">Light effects<br><span class="hint">Claude Code light and the flicker while Jarvis talks. Off stays off, even after a restart</span></span>
       <button type="button" class="switch" role="switch" id="fxSwitch" aria-label="Light effects" aria-checked="true"></button></div>
   </section>
 
@@ -117,8 +117,11 @@
     opts = opts || { cache: 'no-store' }; opts.headers = Object.assign({}, opts.headers, { 'X-Pass': pass() });
     return fetch(path + '?k=' + encodeURIComponent(K), opts).then(function (r) {
       if (r.status === 401 && !asking) {
-        asking = true; var p = prompt('Jarvis passkey'); asking = false;
-        if (p) { localStorage.setItem('jarvisPass', p.trim()); return raw(path, opts); }
+        asking = true;
+        var p = prompt(pass() ? 'Wrong passkey. Type it again (8 letters and numbers):' : 'Jarvis passkey:');
+        asking = false;
+        localStorage.removeItem('jarvisPass');
+        if (p) { localStorage.setItem('jarvisPass', p.replace(/\s+/g, '').toLowerCase()); return raw(path, opts); }
       }
       return r;
     });

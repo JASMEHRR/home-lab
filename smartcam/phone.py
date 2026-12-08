@@ -76,7 +76,7 @@ class Handler(BaseHTTPRequestHandler):
         if secrets.compare_digest(given, key()):
             if not urlparse(self.path).path.startswith("/api/"):
                 return True
-            if secrets.compare_digest(self.headers.get("X-Pass", ""), passkey()):
+            if secrets.compare_digest(self.headers.get("X-Pass", "").strip().lower(), passkey().lower()):
                 return True
             self.send_response(401)                    # page asks for the passkey
             self.end_headers()
