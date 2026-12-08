@@ -53,6 +53,9 @@ def run_text(text):
     if t in ("light effects on", "light effects off"):
         import effects
         effects.set_fx(t.endswith("on"))
+        if t.endswith("off"):                              # switching off also ends a steady blue
+            with _lock:
+                SIGNALS.append("clear")
         return
     with _lock:
         COMMANDS.append(text)
