@@ -3,7 +3,7 @@ Light signals for Claude Code (called by hooks in ~/.claude/settings.json):
 
     python claude_light.py permission | done | waiting | error
 
-amber = Claude needs you (permission or a question), green = finished or stopped, red = error.
+steady dark blue = Claude needs you (stays until cleared from the phone page or Ascend), green = finished or stopped, red = error.
 If Jarvis is running it does the blinking (on his own strip connection); otherwise this talks to the strip itself.
 The same signal is not repeated within 15 s, so a burst of failing tools gives one blink, not twenty.
 Never blocks Claude Code: any problem is silently ignored.
@@ -17,7 +17,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIBS = r"C:\Users\jasme\posture-pylibs"
-VALID = {"permission", "done", "waiting", "error"}
+VALID = {"permission", "done", "waiting", "error", "clear"}
 QUIET = 15.0
 
 

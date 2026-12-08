@@ -281,21 +281,46 @@ class Effects:
     # ------------------------------------------------------------ Claude Code signals
     SIGNAL_LOOKS = {
         # name: (hue, saturation, blinks, on seconds, off seconds)
-        "permission": (38, 95, 3, 0.5, 0.35),    # amber: Claude needs your OK
+        "permission": (230, 100, 0, 0, 0),       # dark blue, steady: Claude needs you (held until cleared)
         "done": (120, 90, 2, 0.6, 0.3),          # green: finished / stopped
-        "waiting": (38, 95, 3, 0.5, 0.35),       # amber: asking you a question / waiting for you
+        "waiting": (230, 100, 0, 0, 0),          # dark blue, steady: asking you a question
         "error": (0, 100, 4, 0.25, 0.2),         # red: something went wrong
     }
 
+    held = None                                           # lights as they were before a steady blue hold
+
+    async def clear_hold(self):
+        """Ends the steady blue 'Claude needs you' light and puts the lights back."""
+        if self.held is None:
+            return False
+        before, was_effect = self.held
+        self.held = None
+        if not await self.ensure():
+            return False
+        await self.restore(before)
+        if was_effect and before[0] in MODES:
+            await self.mode_named(before[0])
+        return True
+
     async def signal(self, name):
         """Blinks a status colour a few times, then puts the lights back exactly as they were."""
+        if name == "clear":
+            return await self.clear_hold()
         look = self.SIGNAL_LOOKS.get(name)
         if look is None or not fx_enabled() or not await self.ensure():
             return False
+        hue, sat, blinks, on_s, off_s = look
+        if blinks == 0:                                   # steady hold: stays on until clear_hold()
+            if self.held is None:
+                await self.refresh()
+                self.held = (self.snapshot(), self.effect_on)
+            self._stop()
+            await self._send(hue, sat, bri=25, fade=300)
+            return True
+        await self.clear_hold()
         await self.refresh()
         before = self.snapshot()
         was_effect = self.effect_on
-        hue, sat, blinks, on_s, off_s = look
         self._stop()
         for _ in range(blinks):
             await self._send(hue, sat, bri=100, fade=0)

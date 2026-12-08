@@ -46,6 +46,10 @@ def run_text(text):
         import lights
         lights.save_env_value("JARVIS_CCTV_CAMS", t[13:])
         return
+    if t in ("clear claude light", "clear light"):        # phone / Ascend button: end the steady blue
+        with _lock:
+            SIGNALS.append("clear")
+        return
     if t in ("light effects on", "light effects off"):
         import effects
         effects.set_fx(t.endswith("on"))
