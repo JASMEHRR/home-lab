@@ -110,8 +110,11 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/feed":                     # live CCTV view: newest picture, only while CCTV is on
             import base64
             import time
-            img = face.LAST_FEED["image"]
-            if not img or time.time() - face.LAST_FEED["at"] > 4:
+            cam = (parse_qs(urlparse(self.path).query).get("cam") or [""])[0]
+            empty = {"image": None, "caption": "", "at": 0.0}
+            src = face.FEEDS.get(cam, empty) if cam in ("eyetoy", "laptop") else face.LAST_FEED
+            img = src["image"]
+            if not img or time.time() - src["at"] > 4:
                 self.send_response(204)
                 self.end_headers()
                 return
@@ -119,7 +122,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg")
             self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Caption", face.LAST_FEED["caption"].encode("ascii", "ignore").decode())
+            self.send_header("X-Caption", src["caption"].encode("ascii", "ignore").decode())
             self.end_headers()
             self.wfile.write(body)
         elif path == "/api/status":

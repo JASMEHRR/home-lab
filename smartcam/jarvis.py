@@ -243,7 +243,7 @@ async def start_cctv():
                     FEED_ACTIVE.update(source=source, at=now)
                 elif FEED_ACTIVE["source"] not in (None, source) and now - FEED_ACTIVE["at"] <= 3:
                     return
-                face.feed(eyes.data_url(picture, 320), f"{label} · CCTV" + (" · sees someone" if sees else ""), rec=True)
+                face.feed(eyes.data_url(picture, 320), f"{label} · CCTV" + (" · sees someone" if sees else ""), rec=True, source=source)
 
         w = eyes.EyeToyWatcher(lambda kind, name, src=source: loop_.call_soon_threadsafe(SIGHTINGS.put_nowait, (kind, name, src)),
                                feed=feed, record_path=os.path.join(folder, f"{stamp}_{source}"), source=source)

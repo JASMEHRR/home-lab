@@ -83,9 +83,14 @@ def take_signals():
     return items
 
 
-def feed(image, caption="EyeToy", rec=False):
+FEEDS = {}                                                # newest picture per camera: {"eyetoy": {...}, "laptop": {...}}
+
+
+def feed(image, caption="EyeToy", rec=False, source=None):
     """One live-feed picture (data: URL) for the side panel and the phone's live view."""
     LAST_FEED.update(image=image, caption=caption, at=time.time())
+    if source:
+        FEEDS[source] = {"image": image, "caption": caption, "at": time.time()}
     msg = json.dumps({"feed": image, "caption": caption, "rec": rec})
     with _lock:
         for q in list(_clients):

@@ -86,8 +86,10 @@
     <p class="hint">Cameras (used the next time CCTV starts)</p>
     <div class="seg" id="camSeg" role="group" aria-label="CCTV cameras">
       <button type="button" data-cam="both">Both</button><button type="button" data-cam="eyetoy">EyeToy</button><button type="button" data-cam="laptop">Laptop</button></div>
-    <div class="live" id="live" hidden><div class="livepic" id="livePic"></div>
-      <div class="livecap"><span id="liveCap">CCTV</span><span class="rec"><i></i>Live</span></div></div>
+    <div class="live" id="live-eyetoy" hidden><div class="livepic" id="livePic-eyetoy"></div>
+      <div class="livecap"><span id="liveCap-eyetoy">EyeToy</span><span class="rec"><i></i>Live</span></div></div>
+    <div class="live" id="live-laptop" hidden style="margin-top:10px"><div class="livepic" id="livePic-laptop"></div>
+      <div class="livecap"><span id="liveCap-laptop">Laptop camera</span><span class="rec"><i></i>Live</span></div></div>
   </section>
 
   <section>
@@ -120,7 +122,7 @@
   function pass() { return localStorage.getItem('jarvisPass') || ''; }
   function raw(path, opts) {
     opts = opts || { cache: 'no-store' }; opts.headers = Object.assign({}, opts.headers, { 'X-Pass': pass() });
-    return fetch(path + '?k=' + encodeURIComponent(K), opts).then(function (r) {
+    return fetch(path + (path.indexOf('?') < 0 ? '?' : '&') + 'k=' + encodeURIComponent(K), opts).then(function (r) {
       if (r.status === 401 && !asking) {
         asking = true;
         var p = prompt(pass() ? 'Wrong passkey. Type it again (8 letters and numbers):' : 'Jarvis passkey:');
@@ -238,21 +240,26 @@ Cancel = only on my phone');
   poll(); setInterval(poll, 300);
 
   // live CCTV view: pictures only arrive while CCTV is on
-  var liveBox = document.getElementById('live'), liveImg = null, lastUrl = null, busy = false;
-  function pollFeed() {
-    if (busy || document.hidden) return; busy = true;
-    raw('/api/feed').then(function (r) {
-      if (r.status !== 200) { liveBox.hidden = true; return null; }
-      document.getElementById('liveCap').textContent = r.headers.get('X-Caption') || 'CCTV';
+  var views = {};
+  ['eyetoy', 'laptop'].forEach(function (cam) {
+    views[cam] = { box: document.getElementById('live-' + cam), img: null, url: null, busy: false };
+  });
+  function pollOne(cam) {
+    var v = views[cam];
+    if (v.busy || document.hidden) return; v.busy = true;
+    raw('/api/feed?cam=' + cam).then(function (r) {
+      if (r.status !== 200) { v.box.hidden = true; return null; }
+      document.getElementById('liveCap-' + cam).textContent = r.headers.get('X-Caption') || cam;
       return r.blob();
     }).then(function (b) {
       if (!b) return;
-      if (!liveImg) { liveImg = new Image(); liveImg.alt = 'Live CCTV view'; document.getElementById('livePic').appendChild(liveImg); }
-      var url = URL.createObjectURL(b); liveImg.src = url; liveBox.hidden = false;
-      if (lastUrl) URL.revokeObjectURL(lastUrl); lastUrl = url;
+      if (!v.img) { v.img = new Image(); v.img.alt = 'Live ' + cam + ' view'; document.getElementById('livePic-' + cam).appendChild(v.img); }
+      var url = URL.createObjectURL(b); v.img.src = url; v.box.hidden = false;
+      if (v.url) URL.revokeObjectURL(v.url); v.url = url;
       if (!cctvOn) { cctvOn = true; cctvBtn.textContent = 'Stop CCTV'; cctvBtn.classList.add('rec'); }
-    }).catch(function () {}).then(function () { busy = false; });
+    }).catch(function () {}).then(function () { v.busy = false; });
   }
+  function pollFeed() { pollOne('eyetoy'); pollOne('laptop'); }
   setInterval(pollFeed, 400);
 })();
 </script>
