@@ -3,6 +3,7 @@ Jarvis's personality for fixed lines: sarcastic, slangy, a bit of roast, never m
 line(action) picks a random one so he doesn't sound like a vending machine.
 """
 import random
+import string
 
 QUIPS = {
     "off": ["Lights off. Darkness, my old friend.", "Lights out, bro. Very main-character of you.",
@@ -24,8 +25,10 @@ QUIPS = {
     "volume_down": ["Quieter. Peace restored.", "Turned it down. Respectfully."],
     "volume_mute": ["Muted. Blessed silence.", "Mute. Ahh, finally."],
     "open": ["Opening {arg}. Don't get lost in there.", "{arg}, coming right up."],
-    "search": ["Googling {arg}. Big brain moment.", "Searching {arg}. Let's see what the internet says."],
-    "youtube": ["{arg} on YouTube. Rabbit hole incoming.", "Playing {arg}. Hope it slaps."],
+    # Without the searched words: these lines are recorded, so he answers at once and never stumbles over a name.
+    "search": ["Googling it. Big brain moment.", "Searching. Let's see what the internet says."],
+    "youtube": ["Coming up on YouTube. Rabbit hole incoming.", "Playing it. Hope it slaps."],
+    "youtube_search": ["Here's what YouTube has. Choose wisely.", "Searching YouTube. Rabbit hole incoming."],
     "default": ["{arg} is the new default. Your taste, my rules.", "Saved {arg} as default. Noted, chief."],
     "leaving": ["Lights off. Go, live your life.", "Lights off. See you, bro. Don't do anything I wouldn't."],
 }
@@ -42,4 +45,4 @@ def line(action, arg=None, fallback=""):
     if not options:
         return fallback
     text = random.choice(options)
-    return text.replace("{arg}", str(arg).title() if isinstance(arg, str) else str(arg)) if arg is not None else text.replace("{arg} ", "")
+    return text.replace("{arg}", string.capwords(arg) if isinstance(arg, str) else str(arg)) if arg is not None else text.replace("{arg} ", "")

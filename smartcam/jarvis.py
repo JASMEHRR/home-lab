@@ -378,7 +378,7 @@ async def run_command(fx, cmd):
         return end_guard() or cmd.reply
     if cmd.action == "look":
         return await look(fx, cmd.arg, getattr(cmd, "question", "") or "What do you see?")
-    if cmd.action in ("media", "volume", "open", "search", "youtube"):
+    if cmd.action in ("media", "volume", "open", "search", "youtube", "youtube_search"):
         await do_action(fx, cmd.action, cmd.arg)
         key = cmd.action
         if cmd.action == "media":
@@ -698,6 +698,8 @@ async def reply_to_bar(fx, text, plain):
 def own_voice(heard, window=40.0):
     """True if what the mic caught is just the Echo repeating what Jarvis said a moment ago."""
     import difflib
+    if brain.HIS_NAME.match(heard):                      # he never starts a line with his own name
+        return False
     h = " ".join(heard.lower().replace("jarvis", "").split()).strip(" .,!?")
     if len(h) < 4:
         return False
@@ -788,6 +790,8 @@ async def answer_question(fx, heard, t0=None, typed=False):
         result = await do_action(fx, action, arg, question)
         if result:                                   # only report what really happened
             reply = result if (result.startswith("I can't") or action == "look") else reply
+        elif action in ("search", "youtube"):            # a recorded line: at once, and no names to stumble over
+            reply = quips.line(action, None, reply)
         print(f"  did {action} {arg} in {time.time() - t0:.1f} s since you stopped", flush=True)
         return await speak(fx, reply, effect=False)
     print(f"  answer in {time.time() - t1:.1f} s, {time.time() - t0:.1f} s since you stopped", flush=True)
@@ -909,6 +913,8 @@ async def do_action(fx, action, arg, question=""):
         pc.search(arg)
     elif action == "youtube":
         await asyncio.to_thread(pc.play_on_youtube, arg)
+    elif action == "youtube_search":
+        pc.search_youtube(arg)
     return ""
 
 

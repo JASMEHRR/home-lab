@@ -71,3 +71,16 @@ def test_the_first_video_is_played(monkeypatch):
     assert opened == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ",
                       "https://www.youtube.com/results?search_query=a%20%26%20b",
                       "https://www.youtube.com/results?search_query=lofi"]
+
+
+def test_asking_again_is_not_taken_for_his_own_voice(monkeypatch):
+    said = "Searching for 'Mr Who's the Boss' on Google, bro."
+    monkeypatch.setattr(jarvis, "SPOKEN", [(jarvis.time.time(), said)])
+    assert not jarvis.own_voice("Jarvis, search for Mr. Who's the Boss in YouTube")
+    assert jarvis.own_voice("searching for mr who's the boss on google bro")
+
+
+def test_names_are_written_as_people_write_them(monkeypatch):
+    monkeypatch.setitem(jarvis.quips.QUIPS, "open", ["Opening {arg}."])
+    assert jarvis.quips.line("open", "mcdonald's menu") == "Opening Mcdonald's Menu."
+    assert "{arg}" not in jarvis.quips.line("search", "mr who's the boss")

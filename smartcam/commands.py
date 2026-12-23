@@ -32,7 +32,7 @@ def parse(text):
     if len(text.split()) > 16:          # long talk is not a quick command; the model decides (and is checked)
         return None
     t = " " + re.sub(r"[^a-z0-9% ]", " ", text.lower()) + " "
-    t = re.sub(r"\s+", " ", t)
+    t = re.sub(r"\s+", " ", t).replace(" c c t v ", " cctv ")
     lightish = _has(t, "light", "lights", "lamp", "strip", "led", "leds", "room") or _has(t, "mode")
 
     # teaching faces and objects (names come from the original words)
@@ -157,6 +157,8 @@ def parse(text):
     if m and m.group(2).lower() not in ("something", "a video", "a song", "music", "some music"):
         if m.group(1).lower() == "google":
             return Command("search", m.group(2), reply=f"Searching for {m.group(2)}.")
+        if not re.search(r"(?i)\b(?:play|put on|watch)(?: me)? " + re.escape(m.group(2)), raw):
+            return Command("youtube_search", m.group(2), reply="Searching YouTube.")
         return Command("youtube", m.group(2), reply=f"Playing {m.group(2)} on YouTube.")
 
     # laptop media and volume
@@ -185,6 +187,11 @@ def parse(text):
     m = re.match(r"(?i)^(?:please\s+)?play (?:me )?(?!some\b|something\b|anything\b|music\b|(?:a|the|my) (?:song|music|video)s?$)(.+)$", raw)
     if m and not _has(t, "light", "lights", "mode", "game", "chess", "spotify"):
         return Command("youtube", m.group(1), reply=f"Playing {m.group(1)} on YouTube.")
+    m = (re.match(r"(?i)^(?:please\s+)?(?:search|look up|look for|find)(?: for)? (.+?),? (?:on|in) youtube$", raw)
+         or re.match(r"(?i)^(?:please\s+)?(?:on|in) youtube,? (?:search|look|find)(?: up)?(?: for)? (.+)$", raw)
+         or re.match(r"(?i)^(?:please\s+)?search youtube for (.+)$", raw))
+    if m:
+        return Command("youtube_search", m.group(1), reply="Searching YouTube.")
     m = re.match(r"(?i)^(?:please\s+)?(?:search|google|look up)(?: for)? (.+)$", raw)
     if m:
         return Command("search", m.group(1), reply=f"Searching for {m.group(1)}.")

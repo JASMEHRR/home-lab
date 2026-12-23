@@ -120,7 +120,11 @@ def test_the_way_people_really_say_it():
 
 @pytest.mark.parametrize("said, wanted", [
     ("Jarvis, open YouTube, and play the Rick roll.", ("youtube", "the Rick roll")),
-    ("open youtube then search for lofi beats", ("youtube", "lofi beats")),
+    ("open youtube then search for lofi beats", ("youtube_search", "lofi beats")),
+    ("Jarvis, search for Mr. Who's the Boss on YouTube?", ("youtube_search", "Mr. Who's the Boss")),
+    ("Jarvis in YouTube search for Mr Who's the Boss?", ("youtube_search", "Mr Who's the Boss")),
+    ("search for Mr. Who's the Boss", ("search", "Mr. Who's the Boss")),
+    ("Jarvis C C T V.", ("guard_on", None)),
     ("go to google and look up flights to Goa", ("search", "flights to Goa")),
     ("play Never Gonna Give You Up", ("youtube", "Never Gonna Give You Up")),
     ("open youtube", ("open", "youtube")),

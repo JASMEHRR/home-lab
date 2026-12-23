@@ -66,8 +66,14 @@ def first_video(query):
         return None
 
 
+def search_youtube(query):
+    webbrowser.open("https://www.youtube.com/results?search_query=" + urllib.parse.quote(query))
+
+
 def play_on_youtube(query):
     """Starts the first video. Without one, the list of results opens."""
     video = first_video(query)
-    webbrowser.open(f"https://www.youtube.com/watch?v={video}" if video
-                    else "https://www.youtube.com/results?search_query=" + urllib.parse.quote(query))
+    if video:
+        webbrowser.open(f"https://www.youtube.com/watch?v={video}")
+    else:
+        search_youtube(query)
