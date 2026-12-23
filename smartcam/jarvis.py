@@ -539,7 +539,7 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
     face.state("listening")
     if not one_breath:
         sounds.start()                                   # "I'm listening"
-        await asyncio.to_thread(hands.hear, True)
+    await asyncio.to_thread(hands.hear, True)            # the orb comes up
     audio, quiet, start, loud = bytearray(phrase_audio), 0.0, time.time(), 0
     while not one_breath and time.time() - start < QUESTION_MAX:
         try:
@@ -558,8 +558,7 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
         if quiet >= (QUESTION_SILENCE if loud >= 3 else START_SILENCE):
             break
     sounds.stop()                                        # "got it": not listening any more
-    if not one_breath:
-        await asyncio.to_thread(hands.hear, False)
+    await asyncio.to_thread(hands.hear, False)
     heard = await asyncio.to_thread(brain.transcribe, gain(bytes(audio)))
     print(f"  you said: {heard!r}  ({time.time() - t0:.1f} s)", flush=True)
     if await hand_over(heard):

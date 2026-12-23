@@ -1,9 +1,9 @@
 """
 Starts Jarvis in the background with no console window (run with pythonw).
 
-  (nothing)   the small Jarvis: the orb on the screen (localdive in D:\\Apps), which starts --small by itself
-  --small     his ears, lights, cameras and chat, without a window. Ends when the small bar is closed
-  --window    the old full window in Chrome. If Jarvis is already running, this just opens it
+  (nothing)   his own window, as always. If Jarvis is already running, this just opens it
+  --small     his ears, lights, cameras and chat, without a window. The orb (localdive in D:\\Apps) starts him
+              like this at login; he ends when the orb's program is closed
 Log: smartcam/jarvis.log
 """
 import os
@@ -16,12 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIBS = r"C:\Users\jasme\posture-pylibs"
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 URL = "http://127.0.0.1:8770"
-BAR = r"D:\Apps\localdive\venv\Scripts\pythonw.exe"
 SMALL = "--small" in sys.argv
-
-if not SMALL and "--window" not in sys.argv and os.path.isfile(BAR):
-    subprocess.Popen([BAR, "-m", "localdive", "up"], cwd=os.path.dirname(BAR))   # shows itself if it already runs
-    sys.exit()
 
 
 def running():
