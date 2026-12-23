@@ -16,6 +16,7 @@ import contextvars
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -704,7 +705,7 @@ ACTION_HINTS = {
     "media": ("play", "pause", "song", "music", "track", "next", "skip", "previous", "resume", "stop"),
     "volume": ("volume", "loud", "quiet", "mute", "sound", "turn it up", "turn it down"),
     "open": ("open", "launch", "start", "go to"), "search": ("search", "google", "look up", "find"),
-    "youtube": ("youtube", "play", "watch"), "look": ("see", "look", "holding", "who", "wearing", "this"),
+    "youtube": ("youtube", "play", "watch"), "look": ("see", "look", "holding", "who is that", "who is this", "who's that", "who's this", "wearing", "this"),
     "time": ("time",),
 }
 
@@ -718,7 +719,14 @@ def sounds_like_action(question):
 def asked_for(action, question):
     """The model may only act when the words point at that kind of action (stops stray actions from chatter)."""
     q = question.lower()
-    return any(h in q for h in ACTION_HINTS.get(action, ()))
+    return any(hinted(h, q) for h in ACTION_HINTS.get(action, ()))
+
+
+def hinted(hint, q):
+    """The hint starts a word, and short ones are the whole word: "on" is not in "telephone"."""
+    if not hint.isascii() or not hint[0].isalnum():
+        return hint in q
+    return re.search(rf"\b{re.escape(hint)}" + (r"\b" if len(hint) <= 4 else ""), q) is not None
 
 
 ACTION_TO_COMMAND = {"lights_off": "off", "lights_on": "on", "colour": "colour", "mode": "mode",

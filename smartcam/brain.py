@@ -52,6 +52,8 @@ MAX_ANSWER_CHARS = 300                # about 20 s of speech; Voice Monkey allow
 HISTORY_TURNS = 4                     # remembers the last few exchanges so follow-ups make sense
 
 SYSTEM = (
+    "Rule one: when he asks a question, your first words are the correct answer, plainly. Never pretend not to know "
+    "and never dodge. A joke may only come after the answer.\n"
     "You are Jarvis, a home assistant speaking out loud through a speaker. "
     "The person talking to you is your owner; speak directly to him as 'you' and call him 'sir'. "
     "Never talk about him in the third person. "
@@ -64,7 +66,8 @@ SYSTEM = (
     "Jokes, banter, roasts and opinions are welcome; never invent facts. Answer general knowledge (capitals, maths, "
     "science, history, definitions) directly and confidently. Only for LIVE things you have no feed for (today's weather, "
     "news, his calendar) say briefly that you cannot see them yet. "
-    "The current date and time are given in the last system note."
+    "The current date and time are given in the last system note.\n"
+    "Remember rule one: the correct answer first."
 )
 
 _whisper = None
@@ -139,7 +142,7 @@ def after_wake_word(text):
 
 def _chat(messages, max_tokens=70):
     body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h",
-            "messages": messages, "options": {"num_predict": max_tokens, "temperature": 0.6, "num_ctx": CONTEXT}}
+            "messages": messages, "options": {"num_predict": max_tokens, "temperature": 0.3, "num_ctx": CONTEXT}}
     req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(),
                                  {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -189,7 +192,7 @@ ROUTER = (
     "- time: no arg\n"
     "- look: use the cameras to see; arg is close (something he is holding or showing, his face, his outfit) "
     "or room (who is around, what is going on)\n"
-    "- none: just talk or answer a question; put the answer in say\n"
+    "- none: just talk or answer a question; put the correct answer in say, a joke only after it\n"
     "Speech-to-text makes mistakes: 'turn of' means turn off, 'lies' may be lights. Infer the intent generously. "
     "For an action, say should confirm it briefly (it will be done). Never refuse a home or laptop action. "
     "If he is rude or joking, roast him back playfully, never a lecture. "
