@@ -108,7 +108,8 @@ def parse(text):
     # brightness
     m = re.search(r"\b(\d{1,3})\s*(%|percent)", t) or \
         (lightish and re.search(r"\b(?:brightness|bright|to|at)\s+(\d{1,3})\b", t))
-    if m and (lightish or _has(t, "brightness", "percent")) or (m and "%" in m.group(0)):
+    a_sum = re.search(r"\b(?:percent|per cent)\s+of\b|%\s*of\b|\b(?:what|how much|calculate|marks|battery|volume)\b", t)
+    if m and (lightish or _has(t, "brightness") or (("%" in m.group(0) or _has(t, "percent")) and not a_sum)):
         level = max(5, min(100, int(m.group(1))))
         return Command("brightness", level, reply=f"Brightness {level} percent.")
     for word, level in WORD_NUMBERS.items():

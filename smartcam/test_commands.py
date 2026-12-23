@@ -129,3 +129,12 @@ def test_the_way_people_really_say_it():
 ])
 def test_open_and_play_is_one_job(said, wanted):
     assert act(said) == wanted
+
+
+def test_a_sum_is_not_a_brightness():
+    assert act("what is 18 percent of 2500") is None
+    assert act("how much is 5% of 300") is None
+    assert act("I got 80 percent marks") is None
+    assert act("50 percent") == ("brightness", 50)
+    assert act("make it 30%") == ("brightness", 30)
+    assert act("set the lights to 70 percent") == ("brightness", 70)
