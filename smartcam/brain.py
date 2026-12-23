@@ -124,12 +124,14 @@ def load_whisper():
     return _whisper
 
 
-def transcribe(pcm16):
-    """pcm16: raw 16 kHz mono int16 bytes. Returns the text."""
+def transcribe(pcm16, dictated=False):
+    """pcm16: raw 16 kHz mono int16 bytes. Returns the text. dictated: words for another program, so they are
+    not nudged towards his commands and his name."""
     audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768
     segments, _ = load_whisper().transcribe(
         audio, language="en", beam_size=3, best_of=3, vad_filter=False, without_timestamps=True,
-        condition_on_previous_text=False, initial_prompt=VOCAB, hotwords="Jarvis JasMehr CCTV")
+        condition_on_previous_text=False,
+        initial_prompt=None if dictated else VOCAB, hotwords="JasMehr" if dictated else "Jarvis JasMehr CCTV")
     return " ".join(s.text.strip() for s in segments).strip()
 
 

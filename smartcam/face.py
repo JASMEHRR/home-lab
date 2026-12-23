@@ -24,6 +24,7 @@ MICS = {"list": lambda: [], "set": lambda name, on: None}   # filled in by jarvi
 ASK = {"run": None}                    # the small bar's questions: run(text, plain) -> answer; filled in by jarvis.py
 EARS = {"on": True}                    # the bar's microphone switch
 LISTEN = threading.Event()             # the bar's mic button: listen now, no wake word needed
+DICTATE = {"run": None, "end": None}   # run() records until end() and returns {"text"}; filled in by jarvis.py
 
 
 CAM_CHOICES = ("both", "eyetoy", "laptop")
@@ -157,6 +158,30 @@ class Handler(SimpleHTTPRequestHandler):
             LISTEN.set()
             self.send_response(204)
             self.end_headers()
+        elif self.path == "/dictate":                 # double-tap right Ctrl: his words for the program in front
+            try:
+                on = bool(self.body().get("on", True))
+            except ValueError:
+                self.send_response(400)
+                self.end_headers()
+                return
+            if DICTATE["run"] is None:
+                self.send_response(503)
+                self.end_headers()
+            elif not on:
+                DICTATE["end"]()
+                self.send_response(204)
+                self.end_headers()
+            else:
+                try:
+                    reply = DICTATE["run"]()
+                except Exception as e:                # the bar shows why nothing is typed
+                    print("dictation error:", type(e).__name__, str(e)[:100], flush=True)
+                    reply = {"error": "I couldn't write that down. Try again."}
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(reply).encode())
         elif self.path == "/ears":                    # the bar's microphone switch
             try:
                 EARS["on"] = bool(self.body().get("on", True))

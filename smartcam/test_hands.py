@@ -81,7 +81,7 @@ def test_ears_and_mic_button(server):
     assert face.LISTEN.is_set()
 
 
-@pytest.mark.parametrize("path", ["/ask", "/cmd", "/listen", "/ears", "/signal"])
+@pytest.mark.parametrize("path", ["/dictate", "/ask", "/cmd", "/listen", "/ears", "/signal"])
 def test_other_websites_cannot_send_orders(server, path):
     before = len(face.COMMANDS)
     assert call(server, "POST", path, {"text": "lights off"}, origin="https://example.com")[0] == 403
@@ -131,3 +131,29 @@ def test_one_word_answers_need_his_name_and_must_be_clear():
     assert hands.short_answer(heard("jarvis", "yes", sure=0.7)) == ""
     assert hands.short_answer(heard("jarvis", "what")) == ""
     assert hands.short_answer(heard("jarvis", "stop", "music")) == ""
+
+
+def test_dictation_is_asked_for_and_ended_over_the_local_link(server):
+    ended = []
+    assert call(server, "POST", "/dictate", {"on": True})[0] == 503
+    face.DICTATE.update(run=lambda: {"text": "hello there"}, end=lambda: ended.append(1))
+    try:
+        status, data = call(server, "POST", "/dictate", {"on": True})
+        assert (status, json.loads(data)) == (200, {"text": "hello there"})
+        assert call(server, "POST", "/dictate", {"on": False})[0] == 204 and ended == [1]
+
+        def broken():
+            raise RuntimeError("secret words")
+        face.DICTATE["run"] = broken
+        status, data = call(server, "POST", "/dictate", {"on": True})
+        reply = json.loads(data)
+        assert status == 200 and "text" not in reply and "secret" not in reply["error"]
+    finally:
+        face.DICTATE.update(run=None, end=None)
+
+
+def test_the_orb_is_told_how_the_listening_goes(monkeypatch):
+    sent = []
+    monkeypatch.setattr(hands, "_send", lambda command, text="": sent.append((command, text)) or {"ok": True})
+    assert hands.hear(True) and hands.loud(0.456) and hands.hear(False) and hands.more(5.0) and hands.nothing()
+    assert sent == [("hear", "start"), ("hear", "level 0.46"), ("hear", "stop"), ("hear", "more 5"), ("hear", "nothing")]

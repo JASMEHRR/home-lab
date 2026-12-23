@@ -4,7 +4,7 @@ Jarvis's hands: the small bar on the screen (localdive) that shows, speaks and w
   hands.up()            is the bar open?
   hands.ask("...")      hand over what he said, as if he typed it in the bar
   hands.say("...")      show and speak a line there
-  hands.hear(True)      show that Jarvis is recording
+  hands.hear(True)      show that Jarvis is recording (loud, more and nothing tell how it goes)
   hands.wants(...)      is this a job for the screen, or something Jarvis does himself?
 
 The bar only takes these with its private token, which sits in a file only this Windows user can read.
@@ -56,6 +56,21 @@ def say(line):
 
 def hear(on):
     return _send("hear", "start" if on else "stop") is not None
+
+
+def loud(level):
+    """How loud he is right now, 0 to 1: the light at the edges of the screen follows his voice."""
+    return _send("hear", f"level {level:.2f}") is not None
+
+
+def more(seconds):
+    """The ears stay open for this long, no wake word needed. The light shows it."""
+    return _send("hear", f"more {seconds:.0f}") is not None
+
+
+def nothing():
+    """Recorded, but no words came: the orb goes away again."""
+    return _send("hear", "nothing") is not None
 
 
 SHORT = {"yes", "no", "stop", "okay", "ok", "yeah"}

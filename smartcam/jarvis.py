@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import contextvars
 import json
+import math
 import os
 import random
 import re
@@ -525,6 +526,18 @@ def said_more_after_wake(result):
     return len(rest) >= 2
 
 
+MORE_THAN_HIS_NAME = 1.1               # seconds of voice; "Hey Jarvis" alone was at most 0.9 at any loudness
+
+
+def spoke_on(phrase_audio, noise):
+    """True if there was more than his name, even when the wake-word engine knew none of the other words.
+    Without this he waits for a question that was already asked."""
+    size = RATE // 10 * 2
+    levels = [rms(phrase_audio[i:i + size]) for i in range(0, len(phrase_audio) - size + 1, size)]
+    voice = max(noise * 3, max(levels, default=0) * 0.12)      # a quiet voice counts as well
+    return sum(level >= voice for level in levels) * 0.1 >= MORE_THAN_HIS_NAME
+
+
 def quick_command(result):
     """If the wake-word engine already heard a clear, simple command after "Jarvis" (every word confident),
     returns that text so it can run at once. Anything unclear or not a simple command returns ""."""
@@ -563,6 +576,7 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
         else:
             chunk = item
         audio += chunk
+        show_loudness(chunk, noise)
         quiet = quiet + 0.1 if rms(chunk) < max(400, noise * 3) else 0.0
         loud += quiet == 0.0
         if quiet >= (QUESTION_SILENCE if loud >= 3 else BREATH if one_breath else START_SILENCE):
@@ -576,6 +590,52 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
     return await answer_question(fx, heard, t0)
 
 
+LOUD = {"task": None}
+
+
+def show_loudness(chunk, noise):
+    """Lets the light at the edges of the screen follow his voice. Never waits: a late level is left out."""
+    if LOUD["task"] is None or LOUD["task"].done():
+        LOUD["task"] = asyncio.create_task(asyncio.to_thread(hands.loud, loudness(rms(chunk), noise)))
+
+
+def loudness(level, noise):
+    """0 for the noise of the room, 1 for 30 dB above it."""
+    return max(0.0, min(1.0, 20 * math.log10(max(level, 1.0) / max(noise, 1.0)) / 30))
+
+
+DICTATION_MAX = 120.0                  # seconds
+LAST_WORD = 0.5                        # the second tap often comes while the last word is still on its way
+DICTATION = {"wanted": None, "end": False}   # wanted: the waiting request, answered by the loop that owns the mics
+
+
+async def dictate(blocks, noise, mic):
+    """Records until he taps again and returns the words as he said them. They are for another program:
+    nothing here is run as a command or kept, and the log only tells how many words it were."""
+    sounds.start()
+    await asyncio.to_thread(hands.hear, True)
+    audio, start, loud, end = bytearray(), time.time(), 0, time.time() + DICTATION_MAX
+    while time.time() < end:
+        if DICTATION["end"]:
+            DICTATION["end"], end = False, min(end, time.time() + LAST_WORD)
+        try:
+            name, chunk = await asyncio.wait_for(blocks.get(), 0.5)
+        except asyncio.TimeoutError:
+            continue
+        if name != mic:
+            continue
+        audio += chunk
+        loud += rms(chunk) >= max(400, noise * 3)
+        show_loudness(chunk, noise)
+    sounds.stop()
+    await asyncio.to_thread(hands.hear, False)
+    if loud < 3:                                         # silence: Whisper would make something up
+        return ""
+    text = await asyncio.to_thread(brain.transcribe, gain(bytes(audio)), True)
+    print(f"dictation: {len(text.split())} words from {time.time() - start:.1f} s", flush=True)
+    return text
+
+
 async def hand_over(heard):
     """Gives what he said to the small bar, which runs the conversation. False when the bar is not open."""
     if GUARD["on"] or not await asyncio.to_thread(hands.up):   # guarding: nobody's voice works the screen
@@ -585,6 +645,7 @@ async def hand_over(heard):
     if own_voice(heard) or not word or (rubbish(question) and word not in hands.SHORT):
         print(f"  nothing to hand over ({heard!r})", flush=True)
         face.state("idle")
+        await asyncio.to_thread(hands.nothing)
         return True
     BAR["voice"] = await asyncio.to_thread(hands.ask, question)
     return BAR["voice"]
@@ -997,6 +1058,16 @@ async def listen():
             lights.save_env_value("JARVIS_MICS_OFF", ",".join(sorted(mic_off)))
             print(f"Mics: {name} switched {'on' if on else 'off'} from settings", flush=True)
         face.MICS.update(list=list_mics, set=set_mic)
+
+        async def want_dictation():
+            if not face.EARS["on"] or all(n in mic_off for n in names):
+                return {"error": "My microphone is switched off, sir."}
+            if DICTATION["wanted"] is not None:
+                return {"error": "I'm already writing, sir."}
+            DICTATION.update(wanted=loop.create_future(), end=False)
+            return await DICTATION["wanted"]
+        face.DICTATE.update(run=lambda: asyncio.run_coroutine_threadsafe(want_dictation(), loop).result(170),
+                            end=lambda: DICTATION.update(end=True))
         state = {n: {"rec": rec if n == names[0] else new_rec(), "agc": AutoGain(), "noise": 300.0,
                      "phrase": bytearray()} for n in names}
         busy_until, follow_until = 0.0, 0.0
@@ -1028,6 +1099,7 @@ async def listen():
                     if BAR["voice"]:
                         BAR["voice"] = bool(s.get("busy"))
                         follow_until = busy_until + FOLLOW_UP
+                        await asyncio.to_thread(hands.more, FOLLOW_UP)
         asyncio.create_task(follow_the_bar())
         sounds.ready()                                   # start-up chime: he's loaded and listening
         while True:
@@ -1042,6 +1114,17 @@ async def listen():
                 print("mic button: listening", flush=True)
                 fresh_ears()
                 await handle(fx, b"", blocks, st["noise"], mic=mic)
+                fresh_ears()
+                continue
+            if DICTATION["wanted"] is not None:            # double-tap right Ctrl
+                fresh_ears()
+                wanted, words = DICTATION["wanted"], ""
+                try:
+                    words = await dictate(blocks, st["noise"], mic)
+                finally:
+                    DICTATION["wanted"] = None
+                    if not wanted.done():
+                        wanted.set_result({"text": words})
                 fresh_ears()
                 continue
             if level < st["noise"] * 2:
@@ -1061,6 +1144,7 @@ async def listen():
                     await asyncio.to_thread(hands.ask, "stop")
                     fresh_ears()
                     busy_until, follow_until = 0.0, time.time() + FOLLOW_UP
+                    await asyncio.to_thread(hands.more, FOLLOW_UP)
                 continue                           # wait for a finished phrase: partials have no confidence
             result = json.loads(st["rec"].Result())
             text = result.get("text", "")
@@ -1087,7 +1171,8 @@ async def listen():
                     print(f"  quick: {quick!r} (no second transcription)", flush=True)
                     busy = 0.0 if await hand_over("Jarvis, " + quick) else await answer_question(fx, "Jarvis, " + quick)
                 else:
-                    busy = await handle(fx, said, blocks, noise, said_more_after_wake(result), mic)
+                    busy = await handle(fx, said, blocks, noise,
+                                        said_more_after_wake(result) or spoke_on(said, noise), mic)
                 busy_until = time.time() + busy + 2.5          # ignore the Echo's own voice (its delay varies)
                 follow_until = busy_until + FOLLOW_UP              # then listen for a follow-up without "Jarvis"
                 if busy > 0:

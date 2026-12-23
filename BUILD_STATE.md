@@ -49,3 +49,4 @@ Finished. Waiting on voice tests in the room (far-field distance, end-to-end tim
 - `smartcam/hands.py`: link to the orb (ask, say, hear, status, with the token from its instance.json) and `wants()`, the rule for what is a screen job.
 - `POST 127.0.0.1:8770/ask` {text, plain} -> {"say": ...} or {"screen": true}; also `/listen`, `/ears`, `/ping`.
 - The orb's code: D:\Apps\localdive\src (branch batcomp-fixes, never pushed). George's lines: D:\Apps\localdive\record_lines.py after a change in quips.py.
+- What is on the screen: localdive `overlay/stage.py` (face, his words, the answer) and `overlay/glow.py` (edge light, drawn on the Intel chip). `hands.hear/loud/more/nothing` drive it from here. Dictation: `/dictate` in face.py, `dictate()` in jarvis.py.
