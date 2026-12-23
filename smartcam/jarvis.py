@@ -28,6 +28,7 @@ import lights                        # noqa: E402  (also adds the library folder
 import echo                          # noqa: E402
 import brain                         # noqa: E402
 import commands                      # noqa: E402
+import desk
 import pc                            # noqa: E402
 import eyes                          # noqa: E402
 import quips                         # noqa: E402
@@ -378,10 +379,22 @@ async def run_command(fx, cmd):
         return end_guard() or cmd.reply
     if cmd.action == "look":
         return await look(fx, cmd.arg, getattr(cmd, "question", "") or "What do you see?")
-    if cmd.action in ("media", "volume", "open", "search", "youtube", "youtube_search"):
+    if cmd.action == "timer":
+        return set_timer(fx, cmd.arg, cmd.reply)
+    if cmd.action == "song":
+        playing = (await asyncio.to_thread(pc.media, "title")).partition(" ")[2]
+        return f"{playing}." if playing else "Nothing is playing, sir."
+    if cmd.action == "battery":
+        return desk.battery()
+    if cmd.action in ("refuse", "nothing"):
+        return quips.Done(cmd.reply) if cmd.action == "nothing" else cmd.reply
+    if cmd.action in ("window", "tab", "switch", "click", "sound", "laptop"):
+        failed = await asyncio.to_thread(on_laptop, cmd.action, cmd.arg)
+        return failed or quips.Done(cmd.reply)
+    if cmd.action in ("media", "volume", "open", "search", "youtube", "youtube_search", "spotify", "close"):
         failed = await do_action(fx, cmd.action, cmd.arg)
-        if failed:
-            return failed
+        if failed or cmd.extra.get("say"):
+            return failed or cmd.reply
         key = cmd.action
         if cmd.action == "media":
             key = {"next": "media_next", "previous": "media_previous", "pause": "media_pause"}.get(cmd.arg, "media_play")
@@ -417,6 +430,42 @@ async def run_command(fx, cmd):
         return quips.line("leaving", None, cmd.reply)
     arg = cmd.arg if cmd.action in ("colour", "mode", "brightness") else None
     return quips.line(cmd.action, arg, cmd.reply)
+
+
+def on_laptop(action, arg):
+    """Windows, tabs, clicks and sound. "" when it was done, else the line to say."""
+    if action == "window":
+        return desk.window(arg)
+    if action == "tab":
+        return desk.tab(arg)
+    if action == "switch":
+        failed = desk.switch_to(arg)
+        return desk.open_it(arg) if failed and desk.knows(arg) else failed
+    if action == "click":
+        return "" if desk.click(*arg) else "I couldn't find that, sir."
+    if action == "sound":
+        desk.sound(mute=True) if arg == "mute" else desk.sound(mute=False) if arg == "unmute" else desk.sound(arg, mute=False)
+        return ""
+    return desk.laptop(arg)
+
+
+TIMERS = []
+
+
+def set_timer(fx, wanted, reply):
+    """A timer or reminder: (seconds, what about). None cancels them all. They end when Jarvis is closed."""
+    if wanted is None:
+        running = [t for t in TIMERS if t.when() > asyncio.get_running_loop().time()]
+        for t in TIMERS:
+            t.cancel()
+        TIMERS.clear()
+        return quips.Done(reply) if running else "No timer is running, sir."
+    seconds, about = wanted
+    line = f"You wanted a reminder, sir. {about[0].upper()}{about[1:]}." if about else "Time is up, sir."
+    # An empty context: inside a request, speak() only adds its line to the answer that is being written.
+    TIMERS.append(asyncio.get_running_loop().call_later(
+        seconds, lambda: asyncio.create_task(speak(fx, line)), context=contextvars.Context()))
+    return quips.Done(reply)
 
 
 async def speak(fx, line, effect=True, now=False):
@@ -687,12 +736,19 @@ BAR = {"voice": False,                 # the bar is busy with something he said,
 async def reply_to_bar(fx, text, plain):
     """The bar asks: Jarvis's own answer, or "screen" when it is a job for the bar itself."""
     question = brain.after_wake_word(text)
-    if hands.wants(question, commands.parse(question), plain, lambda name: name.lower().strip() in {**pc.APPS, **pc.SITES}):
+    cmd = commands.parse(question)
+    if cmd and cmd.action == "click":                    # by its name first; the slow look at the screen only if that fails
+        done = await asyncio.to_thread(desk.click, *cmd.arg)
+        print(f"  click {cmd.arg[0]!r}: {done or 'left to the screen part'}", flush=True)
+        return {"say": cmd.reply, "quiet": True} if done else {"screen": True}
+    if hands.wants(question, cmd, plain, desk.knows):
         print(f"  screen job: {question!r}", flush=True)
         return {"screen": True}
     lines = []
     REPLY.set(lines)                                     # this task only: every line goes back to the bar
     await answer_question(fx, question, typed=True)
+    if lines and all(isinstance(line, quips.Done) for line in lines):      # carried out: seen, not talked about
+        return {"say": " ".join(lines), "quiet": True}
     return {"say": " ".join(lines) or "I didn't catch that, sir."}
 
 
@@ -713,6 +769,15 @@ def own_voice(heard, window=40.0):
         if len(h) >= 0.45 * len(l) and difflib.SequenceMatcher(None, h, l).ratio() > 0.6:
             return True
     return False
+
+
+# Something the model can answer. "Janus Recroll" is not, and it once explained that as a browser extension.
+ASKING = re.compile(
+    r"(?i)\?\s*$|^(?:so |and |but |okay |ok |well |hey |please |now |then )*(?:who|what|when|where|why|how|which|whose|is|are|am|was|were"
+    r"|do|does|did|can|could|will|would|should|shall|has|have|may|might|isn't|aren't|don't|doesn't"
+    r"|tell|explain|give|write|say|define|describe|name|list|translate|spell|calculate|count|convert|compare|suggest"
+    r"|recommend|help|summari[sz]e|make|draft|teach|hello|hi|good (?:morning|afternoon|evening))\b"
+    r"|\d\s*(?:[-+*/x%]|plus|minus|times|divided|percent)|\bwhat(?:'s| is)\b|\b(?:capital|meaning|definition|population) of\b")
 
 
 def rubbish(text):
@@ -759,6 +824,9 @@ async def answer_question(fx, heard, t0=None, typed=False):
         print("  nothing to send (empty or rubbish transcript)", flush=True)
         face.state("idle")
         return 0.0
+    if not ASKING.search(question) and not sounds_like_action(question):
+        print("  not a question and nothing he can do, so not answered", flush=True)
+        return await speak(fx, "I didn't catch that, sir.")   # the model would make something up about misheard words
     if bridge.connected():                               # JARVIS on the tailnet is the brain when he's online
         session = bridge.new_session()
         t1 = time.time()
@@ -913,12 +981,16 @@ async def do_action(fx, action, arg, question=""):
         else:
             pc.volume("down" if "down" in arg or "low" in arg else "up")
     elif action == "open":
-        if not pc.open_thing(arg):
-            pc.search(arg)
+        return await asyncio.to_thread(desk.open_it, arg)
     elif action == "search":
         pc.search(arg)
     elif action == "youtube":
         await asyncio.to_thread(pc.play_on_youtube, arg)
+    elif action == "spotify":
+        import spotify
+        return await asyncio.to_thread(spotify.play, arg)
+    elif action == "close":
+        return await asyncio.to_thread(desk.close, arg)
     elif action == "youtube_search":
         pc.search_youtube(arg)
     return ""

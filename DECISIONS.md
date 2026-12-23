@@ -36,3 +36,13 @@
 - 2026-12-23 No jokes, slang or puns any more, in fixed lines and in chat (JasMehr dislikes them). This also counts for his original window, which reads the same lines. Undo: quips.py and SYSTEM/ROUTER in brain.py from commit 7d774a3.
 - 2026-12-23 Only George's own recordings are heard. Sentences nobody recorded (chat answers, the time) are shown, not spoken, because JasMehr finds the quick copy bad. Undo: `copy = true` in [tts].
 - 2026-12-23 Pause, play, next and previous go through Windows' own list of players (media.ps1) instead of a blind key press, so "pause" never starts anything and he says so when nothing is playing. The Spotify app is not on this laptop: he can open the website and then pause or skip, but not start a song there.
+
+## 23 Dec 2026, evening: just do it, and say little
+- What was carried out is shown in the caption and not spoken. Only answers and problems are spoken. Undo: return plain text instead of `quips.Done`.
+- Pages open in Chrome, because he asks for Chrome and Windows' default is Edge. Undo: `browser=""` in `pc.go`.
+- A song on Spotify starts through the page's own play button (Windows accessibility, no mouse). He has to be signed in there.
+- `desk.py`: programs, windows, tabs, clicks by name, exact volume, timers, battery. Buttons that can't be taken back (send, delete, buy) stay with the screen part, which asks first.
+- Shutting down and restarting by voice is refused: too easy to mishear.
+- A sentence that is neither a question nor something he can do gets "I didn't catch that", never the model. It explained the misheard "Recroll" as a browser extension.
+- Timers end when Jarvis is closed.
+- `conftest.py` blocks every real action in tests, after a test opened pages in his Chrome.

@@ -55,9 +55,9 @@ def test_you_two_is_youtube_but_not_when_he_dictates(monkeypatch):
     assert "open you two" in brain.transcribe(b"", dictated=True)
 
 
-def test_the_first_video_is_played(monkeypatch):
-    opened = []
-    monkeypatch.setattr(pc.webbrowser, "open", opened.append)
+def test_the_first_video_is_played(monkeypatch, opened):
+    import spotify
+    monkeypatch.setattr(spotify, "started", lambda before, seconds: True)
     page = b'x "videoRenderer":{"videoId":"dQw4w9WgXcQ","a":1} "videoRenderer":{"videoId":"aaaaaaaaaaa"}'
     monkeypatch.setattr(pc.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(page))
     pc.play_on_youtube("the rick roll")

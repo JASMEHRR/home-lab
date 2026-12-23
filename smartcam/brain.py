@@ -58,7 +58,7 @@ SYSTEM = (
     "You are Jarvis, a home assistant speaking out loud through a speaker. "
     "The person talking to you is your owner; speak directly to him as 'you' and call him 'sir'. "
     "Never talk about him in the third person. "
-    "Answer in ONE short sentence, at most 25 words. "
+    "Answer in ONE short sentence, at most 15 words. "
     "Plain text only: no lists, markdown, emoji or symbols. "
     "Personality: calm, polite and to the point, like a good butler. No jokes, puns, slang or teasing, "
     "unless he asks for a joke. "
@@ -182,7 +182,13 @@ def transcribe(pcm16, dictated=False):
     load_ears()
     if _parakeet:
         text = _write_down(pcm16)
+        if re.search(r"[^\W\d_a-zA-Z\u00c0-\u024f]", text):      # it knows 25 languages and sometimes picks Russian
+            text = _whisper_english(pcm16, dictated)
         return text if dictated else YOU_TUBE.sub(r"\1 YouTube", text)
+    return _whisper_english(pcm16, dictated)
+
+
+def _whisper_english(pcm16, dictated):
     audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768
     segments, _ = load_whisper().transcribe(
         audio, language="en", beam_size=3, best_of=3, vad_filter=False, without_timestamps=True,

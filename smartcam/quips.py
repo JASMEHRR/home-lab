@@ -26,6 +26,8 @@ QUIPS = {
     # Without the searched words: these lines are recorded, so he answers at once.
     "search": ["Searching, sir."],
     "youtube": ["Playing it on YouTube."],
+    "spotify": ["Playing it on Spotify."],
+    "close": ["Closed."],
     "youtube_search": ["Here is what YouTube has, sir."],
     "default": ["{arg} is the new default, sir."],
     "leaving": ["Lights off. See you later, sir."],
@@ -36,9 +38,13 @@ GREETINGS_NO_LIGHTS = ["Welcome back, sir."]
 GREETINGS_ALREADY = ["Welcome back, sir."]
 
 
+class Done(str):
+    """Said when an order was carried out. The small caption shows it; there is no need to say it aloud."""
+
+
 def line(action, arg=None, fallback=""):
     options = QUIPS.get(action)
     if not options:
-        return fallback
+        return Done(fallback)
     text = random.choice(options)
-    return text.replace("{arg}", string.capwords(arg) if isinstance(arg, str) else str(arg)) if arg is not None else text.replace("{arg} ", "")
+    return Done(text.replace("{arg}", string.capwords(arg) if isinstance(arg, str) else str(arg)) if arg is not None else text.replace("{arg} ", ""))

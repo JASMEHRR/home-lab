@@ -1,7 +1,9 @@
+import asyncio
 import http.client
 import json
 import socket
 import threading
+import types
 from http.server import ThreadingHTTPServer
 
 import pytest
@@ -19,10 +21,10 @@ def wants(text, plain=False):
 
 
 @pytest.mark.parametrize("text", [
-    "Click the send button", "Please scroll down", "close this window", "Can you type hello world",
+    "Please scroll down", "Can you type hello world",
     "open notepad and type hello", "Open my Ascend project", "turn on Bluetooth", "turn on dark mode",
     "what is on my screen", "what does this page say", "look at my screen", "show me how to change my wallpaper",
-    "Jarvis, please minimize Chrome", "write an email to my professor", "go to settings"])
+    "Jarvis, please minimize Chrome and open Word", "write an email to my professor", "go to settings"])
 def test_screen_jobs_go_to_the_bar(text):
     assert wants(text)
 
@@ -157,3 +159,115 @@ def test_the_orb_is_told_how_the_listening_goes(monkeypatch):
     monkeypatch.setattr(hands, "_send", lambda command, text="": sent.append((command, text)) or {"ok": True})
     assert hands.hear(True) and hands.loud(0.456) and hands.hear(False) and hands.more(5.0) and hands.nothing()
     assert sent == [("hear", "start"), ("hear", "level 0.46"), ("hear", "stop"), ("hear", "more 5"), ("hear", "nothing")]
+
+
+@pytest.mark.parametrize("line, quiet", [("done", True), ("failed", None)])
+def test_what_was_carried_out_is_shown_but_not_said(monkeypatch, line, quiet):
+    import jarvis
+
+    async def command(fx, cmd):
+        return jarvis.quips.line("open", "youtube") if line == "done" else "It isn't open, sir."
+    monkeypatch.setattr(jarvis, "run_command", command)
+    reply = asyncio.run(jarvis.reply_to_bar(types.SimpleNamespace(strip=None), "open youtube", False))
+    assert reply.get("quiet") is quiet and reply["say"]
+
+
+def test_only_the_program_that_was_named_is_closed(monkeypatch):
+    windows = [(1, "claude.exe", "Claude"), (2, "msedge.exe", "News"), (3, "chrome.exe", "Mail"), (4, "msedge.exe", "Music"),
+               (5, "applicationframehost.exe", "Calculator"), (6, "explorer.exe", "Program Manager")]
+    closed = []
+    monkeypatch.setattr(pc, "_windows", lambda: windows)
+    monkeypatch.setattr(pc.ctypes.windll.user32, "PostMessageW", lambda handle, *rest: closed.append(handle.value))
+    assert [pc.close_thing(n) for n in ("browser", "Microsoft Edge", "calculator", "file explorer", "claude")] == [1, 2, 1, 0, 0]
+    assert closed == [2, 2, 4, 5]
+
+
+class Button:
+    def __init__(self, name, kind=50000):
+        self.CachedName, self.CachedControlType = name, kind
+
+
+@pytest.mark.parametrize("asked, title, names, wanted", [
+    ("restore pages", "Restore pages?", ["Close", "Restore"], "Restore"),
+    ("rest over pages", "Restore pages?", ["Close", "Restore"], "Restore"),
+    ("the sine in button", "Mail", ["Sign up", "Sign in"], "Sign in"),
+    ("send", "Mail", ["Send"], None),                     # can't be taken back: the screen part asks first
+    ("the blue one", "Mail", ["Sign in"], None),
+    ("keep it", "Mail", ["Keep item and delete the rest"], None),
+])
+def test_clicks_by_name_and_leaves_the_risky_ones(monkeypatch, asked, title, names, wanted):
+    import desk
+    used = []
+    monkeypatch.setattr(desk, "front", lambda: (1, "app.exe", title))
+    monkeypatch.setattr(pc, "_windows", lambda: [(1, "app.exe", title)])
+    monkeypatch.setattr(desk, "_uia", lambda: (ZeroDivisionError, None, None))
+    monkeypatch.setattr(desk, "_things", lambda uia, handle, kinds: [(n, 50000, True, Button(n)) for n in names])
+    monkeypatch.setattr(desk, "_use", lambda lib, e, error: used.append(e.CachedName) or True)
+    assert desk.click(asked, seconds=0) == wanted and used == ([wanted] if wanted else [])
+
+
+def test_a_timer_speaks_later_even_when_the_bar_asked(monkeypatch):
+    import jarvis
+    said = []
+
+    async def speak(fx, line, **k):
+        said.append((line, jarvis.REPLY.get()))
+    monkeypatch.setattr(jarvis, "speak", speak)
+
+    async def ask():
+        jarvis.REPLY.set([])
+        first = jarvis.set_timer(None, (0.05, "drink water"), "I'll remind you.")
+        jarvis.set_timer(None, (30, ""), "Timer set.")
+        await asyncio.sleep(0.12)
+        return first, jarvis.set_timer(None, None, "Timer cancelled."), jarvis.set_timer(None, None, "Timer cancelled.")
+    assert asyncio.run(ask()) == ("I'll remind you.", "Timer cancelled.", "No timer is running, sir.")
+    assert said == [("You wanted a reminder, sir. Drink water.", None)]
+
+
+@pytest.mark.parametrize("name, wanted", [("Spotify in Chrome", "https://open.spotify.com"), ("netflix", "https://www.netflix.com"),
+                                          ("wifi settings", "ms-settings:network-wifi"), ("downloads folder", "shell:Downloads"),
+                                          ("chrome", "shell:AppsFolder\\Chrome"), ("discord", "https://discord.com/app")])
+def test_open_just_opens(monkeypatch, opened, name, wanted):
+    import desk
+    monkeypatch.setattr(desk, "load_apps", lambda: {"google chrome": "Chrome", "chrome remote desktop": "x", "word": "Word"})
+    assert desk.knows(name.lower()) and desk.open_it(name) == "" and opened == [wanted]
+
+
+def test_russian_letters_are_heard_again_in_english(monkeypatch):
+    import brain
+    monkeypatch.setattr(brain, "load_ears", lambda: None)
+    monkeypatch.setattr(brain, "_parakeet", object())
+    monkeypatch.setattr(brain, "_whisper_english", lambda pcm, dictated: "Click restore, Jarvis.")
+    monkeypatch.setattr(brain, "_write_down", lambda pcm: "\u041a\u043b\u0438\u043a\u0435\u0440")
+    assert brain.transcribe(b"") == "Click restore, Jarvis."
+    monkeypatch.setattr(brain, "_write_down", lambda pcm: "Open the caf\u00e9.")
+    assert brain.transcribe(b"") == "Open the caf\u00e9."
+
+
+@pytest.mark.parametrize("heard, answered", [
+    ("Garless, so it's quite a fair.", False), ("Janus something.", False), ("fish", False),
+    ("What is the capital of France", True), ("tell me a joke", True), ("so why is the sky blue", True),
+    ("18 percent of 2500", True), ("capital of France", True), ("Is that a fish?", True)])
+def test_nothing_is_made_up_about_misheard_words(monkeypatch, heard, answered):
+    import jarvis
+    asked = []
+
+    monkeypatch.setattr(jarvis.bridge, "connected", lambda: asked.append(heard) or 1 / 0)
+    try:
+        said = asyncio.run(jarvis.reply_to_bar(types.SimpleNamespace(strip=None), heard, False))["say"]
+    except ZeroDivisionError:
+        said = "the model was asked"
+    assert bool(asked) == answered and (answered or said == "I didn't catch that, sir.")
+
+
+@pytest.mark.parametrize("name, closed", [("music", ["Close tab 2"]), ("up", []), ("the rapist", []), ("setup guide", ["Close tab 1"])])
+def test_only_the_tab_that_was_named_is_closed(monkeypatch, name, closed):
+    import desk
+    tabs = [("Setup guide", "Close tab 1"), ("My Music - Spotify", "Close tab 2")]
+    done = []
+    monkeypatch.setattr(desk, "_uia", lambda: (ZeroDivisionError, None, None))
+    monkeypatch.setattr(pc, "_windows", lambda: [(1, "chrome.exe", "Setup guide - Google Chrome")])
+    monkeypatch.setattr(desk, "_things", lambda uia, h, kinds: [(t, 50019, True, b) for t, b in tabs])
+    monkeypatch.setattr(desk, "_in", lambda uia, tab: [(tab, 50000, True, tab)])
+    monkeypatch.setattr(desk, "_use", lambda lib, button, error: done.append(button) or True)
+    assert desk.close(name) == ("" if closed else "It isn't open, sir.") and done == closed

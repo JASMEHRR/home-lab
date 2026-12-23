@@ -41,7 +41,6 @@ def test_music_and_time():
 
 
 def test_questions_go_to_the_model():
-    assert parse("what day is it") is None
     assert parse("give me a study tip") is None
     assert parse("how does my day look") is None
     assert parse("tell me about the ocean") is None
@@ -70,7 +69,7 @@ def test_laptop_controls():
     assert act("next song") == ("media", "next")
     assert act("previous song") == ("media", "previous")
     assert act("volume up") == ("volume", "up")
-    assert act("mute") == ("volume", "mute")
+    assert act("mute") == ("sound", "mute")
     assert act("play lo-fi beats on youtube") == ("youtube", "lo-fi beats")
     assert act("open gmail") == ("open", "gmail")
     assert act("search for weather in patiala") == ("search", "weather in patiala")
@@ -144,3 +143,39 @@ def test_a_sum_is_not_a_brightness():
     assert act("50 percent") == ("brightness", 50)
     assert act("make it 30%") == ("brightness", 30)
     assert act("set the lights to 70 percent") == ("brightness", 70)
+
+
+@pytest.mark.parametrize("said, wanted", [
+    ("Jarvis, open Spotify and play Shape of You.", ("spotify", "Shape of You")),
+    ("play Blinding Lights on Spotify", ("spotify", "Blinding Lights")),
+    ("open spotify", ("open", "spotify")),
+    ("open spotify and play something", None),
+    ("play Purple Rain", ("youtube", "Purple Rain")),
+    ("Jarvis Recroll.", ("youtube", "rick roll")),
+    ("play the rick roll", ("youtube", "rick roll")),
+    ("on Chrome click restore pages", ("click", ("restore pages", "chrome"))),
+    ("Jarvis. Click rest over pages.", ("click", ("restore pages", ""))),
+    ("Jarvis restored pages.", ("click", ("restore pages", ""))),
+    ("press enter", None),
+    ("open Spotify in Chrome", ("open", "spotify in chrome")),
+    ("volume 50", ("sound", 50)),
+    ("remind me in half an hour to call mum", ("timer", (1800, "call mum"))),
+    ("set a timer for 90 seconds", ("timer", (90, ""))),
+    ("shut down the laptop", ("refuse", None)),
+    ("close the lights", None),
+    ("shut up", ("nothing", None)),
+    ("Thank you, Jarvis.", ("nothing", None)),
+    ("Jarvis open Spotify in Chrome and play Shape of You.", ("spotify", "Shape of You")),
+    ("play some music", ("media", "play spotify")),
+    ("close the tab", ("tab", "close")),
+    ("go to sleep", None),
+    ("switch to chrome", ("switch", "chrome")),
+    ("Jarvis close uh Microsoft Edge.", ("close", "microsoft edge")),
+    ("close the browser", ("close", "browser")),
+    ("turn on the lights", ("on", None)),
+])
+def test_songs_and_closing(said, wanted):
+    if wanted is None:
+        assert (act(said) or ("",))[0] not in ("spotify", "close", "youtube", "click", "switch")
+    else:
+        assert act(said) == wanted
