@@ -4,8 +4,10 @@ sites or apps. Media keys work with whatever is playing (Spotify, YouTube in Chr
 """
 import ctypes
 import os
+import re
 import time
 import urllib.parse
+import urllib.request
 import webbrowser
 
 VK = {"play_pause": 0xB3, "next": 0xB0, "previous": 0xB1, "stop": 0xB2,
@@ -52,5 +54,20 @@ def search(query):
     webbrowser.open("https://www.google.com/search?q=" + urllib.parse.quote(query))
 
 
+def first_video(query):
+    """The first video YouTube finds, or None. It is the same page the browser would open."""
+    url = "https://www.youtube.com/results?hl=en&search_query=" + urllib.parse.quote(query)
+    try:
+        page = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en"})
+        with urllib.request.urlopen(page, timeout=5) as r:
+            found = re.search(r'"videoRenderer":\{"videoId":"([\w-]{11})"', r.read(4_000_000).decode("utf-8", "replace"))
+        return found and found.group(1)
+    except (OSError, ValueError):
+        return None
+
+
 def play_on_youtube(query):
-    webbrowser.open("https://www.youtube.com/results?search_query=" + urllib.parse.quote(query))
+    """Starts the first video. Without one, the list of results opens."""
+    video = first_video(query)
+    webbrowser.open(f"https://www.youtube.com/watch?v={video}" if video
+                    else "https://www.youtube.com/results?search_query=" + urllib.parse.quote(query))

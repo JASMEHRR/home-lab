@@ -1,0 +1,73 @@
+"""The second ear, the first video and the muted microphone, without sound, model or internet."""
+import asyncio
+import io
+
+import numpy as np
+import pytest
+
+import brain
+import jarvis
+import pc
+
+TALK = (np.sin(np.arange(1600) / 5) * 4000).astype(np.int16).tobytes()
+HUSH = np.zeros(1600, np.int16).tobytes()
+SURE = {"result": [{"word": "jarvis", "conf": 0.95}]}
+UNSURE = {"result": [{"word": "my", "conf": 0.5}], "text": "my"}
+
+
+def ask(result, said):
+    return asyncio.run(jarvis.called(result, said, 300.0))
+
+
+def test_the_second_ear_only_works_when_the_first_is_not_sure(monkeypatch):
+    heard = []
+    monkeypatch.setattr(brain, "is_calling", lambda pcm: heard.append(pcm) or True)
+    assert ask(SURE, TALK * 10) and heard == []
+    assert ask(UNSURE, HUSH * 30 + TALK * 40)
+    assert len(heard[0]) == 3 * jarvis.RATE * 2            # three seconds, from where the speech begins
+    assert np.abs(np.frombuffer(heard[0], np.int16)[1600 * 3:1600 * 4]).max() > 1000
+
+
+def test_a_cough_or_silence_is_not_looked_at(monkeypatch):
+    monkeypatch.setattr(brain, "is_calling", lambda pcm: pytest.fail("not needed"))
+    assert not ask(UNSURE, HUSH * 30)
+    assert not ask(UNSURE, HUSH * 10 + TALK * 2 + HUSH * 10)
+    assert not ask(UNSURE, b"")
+
+
+@pytest.mark.parametrize("text, his", [
+    ("Jarvis, open WhatsApp.", True), ("Hey, Jarvis.", True), ("Javis turn it off", True), ("Jervis.", True),
+    ("The service was good.", False), ("Jordan.", False), ("I told Jarvis to stop.", False), ("", False),
+    ("Java is hard.", False), ("Joe visited us.", False),
+])
+def test_only_his_name_at_the_start_counts(text, his):
+    assert bool(brain.HIS_NAME.match(text)) is his
+
+
+def test_the_question_is_found_behind_a_name_spelled_differently():
+    assert brain.after_wake_word("Javis, turn the lights purple.") == "turn the lights purple"
+
+
+def test_you_two_is_youtube_but_not_when_he_dictates(monkeypatch):
+    monkeypatch.setattr(brain, "_parakeet", object())
+    monkeypatch.setattr(brain, "_write_down", lambda pcm: "Jarvis, open you two, and play lofi. See you two later.")
+    assert brain.transcribe(b"") == "Jarvis, open YouTube, and play lofi. See you two later."
+    assert "open you two" in brain.transcribe(b"", dictated=True)
+
+
+def test_the_first_video_is_played(monkeypatch):
+    opened = []
+    monkeypatch.setattr(pc.webbrowser, "open", opened.append)
+    page = b'x "videoRenderer":{"videoId":"dQw4w9WgXcQ","a":1} "videoRenderer":{"videoId":"aaaaaaaaaaa"}'
+    monkeypatch.setattr(pc.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(page))
+    pc.play_on_youtube("the rick roll")
+    monkeypatch.setattr(pc.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(b"nothing here"))
+    pc.play_on_youtube("a & b")
+
+    def offline(*a, **k):
+        raise OSError("no internet")
+    monkeypatch.setattr(pc.urllib.request, "urlopen", offline)
+    pc.play_on_youtube("lofi")
+    assert opened == ["https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                      "https://www.youtube.com/results?search_query=a%20%26%20b",
+                      "https://www.youtube.com/results?search_query=lofi"]

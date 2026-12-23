@@ -538,6 +538,33 @@ def spoke_on(phrase_audio, noise):
     return sum(level >= voice for level in levels) * 0.1 >= MORE_THAN_HIS_NAME
 
 
+def start_of(phrase_audio, noise, seconds=3.0):
+    """The first seconds of speech in a phrase, without the quiet before it. b"" if there was no real speech."""
+    size = RATE // 10 * 2
+    levels = [rms(phrase_audio[i:i + size]) for i in range(0, len(phrase_audio) - size + 1, size)]
+    voice = max(noise * 1.6, max(levels, default=0) * 0.12)
+    loud = [i for i, level in enumerate(levels) if level >= voice]
+    if len(loud) < 3:                                      # a cough or a key press
+        return b""
+    first = max(0, loud[0] - 3) * size
+    return phrase_audio[first:first + int(seconds * RATE) * 2]
+
+
+async def called(result, said, noise):
+    """Was he called? The wake-word engine is quick but misses his name when it is said fast or softly, so the
+    better ear listens to the start of every other phrase as well (about 0.3 s)."""
+    if is_wake(result):
+        return True
+    start = start_of(said, noise)
+    if not start or not await asyncio.to_thread(brain.is_calling, gain(start)):
+        return False
+    print("  his name, heard by the second ear", flush=True)
+    return True
+
+
+MUTED_AFTER = 5.0                      # seconds of perfect silence; a live microphone always has some noise
+
+
 def quick_command(result):
     """If the wake-word engine already heard a clear, simple command after "Jarvis" (every word confident),
     returns that text so it can run at once. Anything unclear or not a simple command returns ""."""
@@ -881,7 +908,7 @@ async def do_action(fx, action, arg, question=""):
     elif action == "search":
         pc.search(arg)
     elif action == "youtube":
-        pc.play_on_youtube(arg)
+        await asyncio.to_thread(pc.play_on_youtube, arg)
     return ""
 
 
@@ -890,7 +917,7 @@ async def listen():
     face.start()                         # window first, so the click shows something straight away
     face.state("thinking", "Starting up. Loading my ears and brain, about a minute.")
     print("Loading speech and thinking models...", flush=True)
-    await asyncio.to_thread(brain.load_whisper)
+    print("Ears:", await asyncio.to_thread(brain.load_ears), flush=True)
     await asyncio.to_thread(brain.start_ollama)
     vosk_model = Model(MODEL)
 
@@ -1106,6 +1133,13 @@ async def listen():
             mic, data = await blocks.get()
             st = state[mic]
             level = rms(data)
+            if level > 2:
+                st["silent"] = 0.0
+            else:
+                st["silent"] = st.get("silent", 0.0) + 0.1
+                if abs(st["silent"] - MUTED_AFTER) < 0.05 and mic not in mic_off and face.EARS["on"]:
+                    print(f"Mics: {mic} is muted in Windows, only silence comes in", flush=True)
+                    await asyncio.to_thread(hands.cannot_hear)
             mic_level[mic] = max(level, mic_level[mic] * 0.8)    # live level for the settings panel
             if mic in mic_off or not face.EARS["on"]:
                 continue                                   # switched off in settings, or muted on the bar
@@ -1161,8 +1195,10 @@ async def listen():
                 print("heard:", text, "(while talking)", flush=True)
                 await asyncio.to_thread(hands.ask, "stop")
                 continue
-            if (is_wake(result) or follow_up or back_home) and time.time() > busy_until:
-                if follow_up and not is_wake(result):
+            free = time.time() > busy_until and not BAR["talking"]
+            wake = is_wake(result) or (free and not follow_up and not back_home and await called(result, said, noise))
+            if (wake or follow_up or back_home) and time.time() > busy_until:
+                if follow_up and not wake:
                     print("  follow-up (no wake word needed)", flush=True)
                     follow_until = 0.0                             # window used: no closing chime
                 print("heard:", text, f"(mic: {mic})", flush=True)

@@ -1,3 +1,5 @@
+import pytest
+
 from commands import parse
 
 
@@ -114,3 +116,16 @@ def test_the_way_people_really_say_it():
     assert act("put on some lofi") == ("youtube", "lofi")
     assert act("put on the lights") is None                 # not YouTube: left to the model
     assert act("I can't hear you") is None
+
+
+@pytest.mark.parametrize("said, wanted", [
+    ("Jarvis, open YouTube, and play the Rick roll.", ("youtube", "the Rick roll")),
+    ("open youtube then search for lofi beats", ("youtube", "lofi beats")),
+    ("go to google and look up flights to Goa", ("search", "flights to Goa")),
+    ("play Never Gonna Give You Up", ("youtube", "Never Gonna Give You Up")),
+    ("open youtube", ("open", "youtube")),
+    ("play the music", ("media", "play_pause")),
+    ("play it", ("media", "play_pause")),
+])
+def test_open_and_play_is_one_job(said, wanted):
+    assert act(said) == wanted

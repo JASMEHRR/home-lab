@@ -9,6 +9,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -124,9 +125,65 @@ def load_whisper():
     return _whisper
 
 
+# Parakeet understands as well as small.en and takes half the time of base (0.5 s against 1.1 s, 23 Dec 2026).
+# The model and the program that runs it came with localdive, so nothing is stored twice.
+PARAKEET = r"D:\Apps\localdive\data\local\localdive\localdive\Cache\models\stt-parakeet-tdt-0.6b-v3" \
+           r"\sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"
+SHERPA = r"D:\Apps\localdive\venv\Lib\site-packages"
+YOU_TUBE = re.compile(r"\b(open|on|to|start|launch) you (?:two|too|tube)\b", re.I)      # misheard now and then
+_parakeet, _one_at_a_time = None, threading.Lock()
+HIS_NAME = re.compile(r"^\W*(?:(?:hey|ok|okay|yo|hi|hello)\W+)?(?:j|ch|dj)[aeou]+r?v[aeiou]+s\b", re.I)
+
+
+def load_ears():
+    """Parakeet, or Whisper when it is not there or JARVIS_WHISPER is set in .env."""
+    global _parakeet
+    if _parakeet is None:
+        _parakeet = _load_parakeet() or False
+    if not _parakeet:
+        load_whisper()
+    return "Parakeet" if _parakeet else f"Whisper {WHISPER}"
+
+
+def _load_parakeet():
+    import sys
+    try:
+        import lights
+        if lights.read_env().get("JARVIS_WHISPER") or not os.path.isfile(os.path.join(PARAKEET, "encoder.int8.onnx")):
+            return None
+        sys.path.append(SHERPA)                        # last, so his own packages always come first
+        try:
+            import sherpa_onnx
+        finally:
+            sys.path.remove(SHERPA)
+        parts = {n: os.path.join(PARAKEET, f"{n}.int8.onnx") for n in ("encoder", "decoder", "joiner")}
+        return sherpa_onnx.OfflineRecognizer.from_transducer(
+            **parts, tokens=os.path.join(PARAKEET, "tokens.txt"), num_threads=4, model_type="nemo_transducer")
+    except Exception as e:
+        print(f"Parakeet did not load ({type(e).__name__}), using Whisper", flush=True)
+        return None
+
+
+def _write_down(pcm16):
+    with _one_at_a_time:
+        stream = _parakeet.create_stream()
+        stream.accept_waveform(16000, np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768)
+        _parakeet.decode_stream(stream)
+        return stream.result.text.strip()
+
+
+def is_calling(pcm16):
+    """Second opinion on the start of a sentence: does it begin with his name? Only with the quick model."""
+    return bool(_parakeet and HIS_NAME.match(_write_down(pcm16)))
+
+
 def transcribe(pcm16, dictated=False):
     """pcm16: raw 16 kHz mono int16 bytes. Returns the text. dictated: words for another program, so they are
     not nudged towards his commands and his name."""
+    load_ears()
+    if _parakeet:
+        text = _write_down(pcm16)
+        return text if dictated else YOU_TUBE.sub(r"\1 YouTube", text)
     audio = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32) / 32768
     segments, _ = load_whisper().transcribe(
         audio, language="en", beam_size=3, best_of=3, vad_filter=False, without_timestamps=True,
@@ -137,7 +194,7 @@ def transcribe(pcm16, dictated=False):
 
 def after_wake_word(text):
     """The question with the wake word (and anything before it) removed. "" if nothing was asked."""
-    m = re.search(r"\bjarv\w*[\s,.!?]*", text, re.I)
+    m = re.search(r"\bjarv\w*[\s,.!?]*", text, re.I) or HIS_NAME.match(text)
     rest = text[m.end():] if m else text
     return rest.strip(" ,.!?")
 

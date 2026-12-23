@@ -68,6 +68,11 @@ def more(seconds):
     return _send("hear", f"more {seconds:.0f}") is not None
 
 
+def cannot_hear():
+    """The microphone is muted in Windows: says so once, because his name cannot reach him."""
+    return _send("hear", "muted") is not None
+
+
 def nothing():
     """Recorded, but no words came: the orb goes away again."""
     return _send("hear", "nothing") is not None

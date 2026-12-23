@@ -149,6 +149,15 @@ def parse(text):
     if m:
         return Command("youtube", m.group(1), reply=f"Playing {m.group(1)} on YouTube.")
 
+    # "open YouTube and play the Rick Roll" is one thing, not a job for the mouse
+    m = re.match(r"(?i)^(?:please\s+)?(?:open|launch|start|go to) (?:up )?(youtube|google)\b[\s,.]*(?:and |then )*"
+                 r"(?:play|put on|watch|search(?: up)?(?: for)?|look up|look for|find)(?: me)? (.+)$",
+                 re.sub(r"^\W*(jarvis\W+)?", "", text.strip(), flags=re.I).rstrip(" .!?"))
+    if m and m.group(2).lower() not in ("something", "a video", "a song", "music", "some music"):
+        if m.group(1).lower() == "google":
+            return Command("search", m.group(2), reply=f"Searching for {m.group(2)}.")
+        return Command("youtube", m.group(2), reply=f"Playing {m.group(2)} on YouTube.")
+
     # laptop media and volume
     media_word = r"(music|song|songs|track|video|it|this|playback|spotify|youtube)"
     if re.search(rf"\b(pause|stop) (the )?{media_word}\b", t) or re.fullmatch(r" (pause|stop) ", t):
@@ -171,6 +180,9 @@ def parse(text):
     raw = re.sub(r"^\W*(jarvis\W+)?", "", text.strip(), flags=re.I).rstrip(" .!?")
     m = re.match(r"(?i)^(?:please\s+)?play (.+?) on youtube$", raw) or re.match(r"(?i)^youtube (.+)$", raw)
     if m:
+        return Command("youtube", m.group(1), reply=f"Playing {m.group(1)} on YouTube.")
+    m = re.match(r"(?i)^(?:please\s+)?play (?:me )?(?!some\b|something\b|anything\b|music\b|(?:a|the|my) (?:song|music|video)s?$)(.+)$", raw)
+    if m and not _has(t, "light", "lights", "mode", "game", "chess", "spotify"):
         return Command("youtube", m.group(1), reply=f"Playing {m.group(1)} on YouTube.")
     m = re.match(r"(?i)^(?:please\s+)?(?:search|google|look up)(?: for)? (.+)$", raw)
     if m:
