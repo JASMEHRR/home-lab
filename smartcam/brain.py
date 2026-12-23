@@ -19,7 +19,8 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")   # the whisper model is already do
 
 OLLAMA = "http://127.0.0.1:11434"
 OLLAMA_EXE = os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
-LLM = "qwen3.5:4b"                    # qwen3:4b ignores think=false and reads out its reasoning
+LLM = os.environ.get("JARVIS_LLM") or "qwen3.5:4b"   # qwen3:4b ignores think=false and reads out its reasoning
+CONTEXT = 4096                         # the same as the bar uses, or Ollama loads the model again at every change
 def _pick_whisper():
     """small.en (English-only, much more accurate) once it is downloaded; base until then."""
     import glob
@@ -86,7 +87,7 @@ def describe_object(name, picture_jpeg):
                           "sentence (colour, shape, material, any text or logo). No intro."},
                          {"role": "user", "content": f"This is his {name}.",
                           "images": [base64.b64encode(picture_jpeg).decode()]}],
-            "options": {"num_predict": 50, "temperature": 0.2}}
+            "options": {"num_predict": 50, "temperature": 0.2, "num_ctx": CONTEXT}}
     req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=90) as r:
         return clean_for_speech(json.load(r)["message"]["content"])
@@ -138,7 +139,7 @@ def after_wake_word(text):
 
 def _chat(messages, max_tokens=70):
     body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h",
-            "messages": messages, "options": {"num_predict": max_tokens, "temperature": 0.6}}
+            "messages": messages, "options": {"num_predict": max_tokens, "temperature": 0.6, "num_ctx": CONTEXT}}
     req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(),
                                  {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -148,6 +149,7 @@ def _chat(messages, max_tokens=70):
 def clean_for_speech(text):
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
     text = re.sub(r"[*_#`>\[\]]", "", text)
+    text = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]", "", text)   # emoji: he would read them out
     text = re.sub(r"\s+", " ", text).strip()
     if len(text) > MAX_ANSWER_CHARS:                          # cut at a sentence end where possible
         cut = text[:MAX_ANSWER_CHARS]
@@ -214,11 +216,13 @@ def route(question, colours, modes):
     messages.append({"role": "system", "content": f"Now in India: {now}."})
     messages.append({"role": "user", "content": question})
     body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h", "format": ROUTE_SCHEMA,
-            "messages": messages, "options": {"num_predict": 90, "temperature": 0.3}}
+            "messages": messages, "options": {"num_predict": 90, "temperature": 0.3, "num_ctx": CONTEXT}}
     req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
         out = json.loads(json.load(r)["message"]["content"])
     action = out.get("action") if out.get("action") in ACTIONS else "none"
+    if action == "lights_on" and (out.get("arg") or "").strip().lower() in modes:
+        action = "mode"                                  # "like the sea": it named the mode, but not the action
     say = clean_for_speech(out.get("say", "")) or "Done, sir."
     _history.extend([{"role": "user", "content": question}, {"role": "assistant", "content": say}])
     return action, (out.get("arg") or "").strip().lower(), say
@@ -245,7 +249,7 @@ def see(question, pictures, people="", owner=""):
                 {"role": "user", "content": question,
                  "images": [base64.b64encode(p).decode() for p in pictures]}]
     body = {"model": LLM, "stream": False, "think": False, "keep_alive": "2h", "messages": messages,
-            "options": {"num_predict": 90, "temperature": 0.3}}
+            "options": {"num_predict": 90, "temperature": 0.3, "num_ctx": CONTEXT}}
     req = urllib.request.Request(OLLAMA + "/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=90) as r:
         reply = clean_for_speech(json.load(r)["message"]["content"])

@@ -12,6 +12,7 @@ The laptop answers in Ascend's ElevenLabs Jarvis voice, from clips recorded once
 """
 import argparse
 import asyncio
+import contextvars
 import json
 import os
 import random
@@ -37,6 +38,7 @@ import cleanup                       # noqa: E402
 import sounds                        # noqa: E402
 import effects                       # noqa: E402
 import face                          # noqa: E402
+import hands                         # noqa: E402
 import sounddevice as sd             # noqa: E402
 from vosk import KaldiRecognizer, Model, SetLogLevel   # noqa: E402
 
@@ -180,6 +182,8 @@ GUARD = {"on": False, "since": 0.0, "visitors": 0, "photos": []}
 LEAVE_TIME = 10.0                      # after "watch the room", this long to leave before anything counts
 WATCHER = None                         # eyes.EyeToyWatcher, started by listen()
 START_MODE = ""
+SMALL = os.environ.get("JARVIS_SMALL") == "1"   # no window of his own: the small bar is his face, voice and hands
+REPLY = contextvars.ContextVar("reply", default=None)   # lines for the bar, while it waits for an answer
 CURRENT_FX = None                      # set by listen(); lets music_running() see the strip's mode
 
 
@@ -304,7 +308,7 @@ async def teach_face(fx, name):
     if not who:
         return "Who am I learning, bro? Say it like: Jarvis, learn this face, his name is Rahul."
     await speak(fx, f"Okay, {('look' if who == OWNER else who + ', look')} at the camera and slowly turn your head. Smile, it's free.",
-                effect=False)
+                effect=False, now=True)
     await asyncio.sleep(3)
 
     def show(picture):
@@ -321,7 +325,7 @@ async def teach_object(fx, name):
     name = teach.clean_name(name).lower()
     if not name:
         return "Remember it as what, bro? Say: Jarvis, remember this as my water bottle."
-    await speak(fx, f"Hold your {name} up to the laptop camera.", effect=False)
+    await speak(fx, f"Hold your {name} up to the laptop camera.", effect=False, now=True)
     await asyncio.sleep(3)
     frame = await asyncio.to_thread(eyes.laptop_picture)
     if frame is None:
@@ -412,10 +416,21 @@ async def run_command(fx, cmd):
     return quips.line(cmd.action, arg, cmd.reply)
 
 
-async def speak(fx, line, effect=True):
-    """Sends line to the Echo (laptop voice if the Echo can't be reached) and breathes the strip while it talks.
-    Returns how many seconds from now the Echo will still be talking."""
+async def speak(fx, line, effect=True, now=False):
+    """Speaks through the small bar if it is open, else the Echo (laptop voice if the Echo can't be reached), and
+    breathes the strip while he talks. now: he must hear this before the job goes on ("look at the camera").
+    Returns how many seconds from now he will still be talking."""
     t0 = time.time()
+    lines = REPLY.get()
+    if lines is not None and not now:                    # the bar asked, so the bar shows and speaks it
+        SPOKEN.append((time.time(), line))
+        del SPOKEN[:-5]
+        lines.append(line)
+        print(f"Jarvis: {line}  (to the bar)", flush=True)
+        face.state("idle", line)
+        if effect and fx.strip is not None:
+            asyncio.create_task(fx.talk(speech_seconds(line), 0.8))
+        return 0.0
     if face.STOP.is_set():                               # he clicked the orb: say nothing
         face.STOP.clear()
         fx._stop()
@@ -429,10 +444,12 @@ async def speak(fx, line, effect=True):
         return 0.0
     SPOKEN.append((time.time(), line))
     del SPOKEN[:-5]
-    on_echo = await asyncio.to_thread(echo.say_now, line)
-    print(f"Jarvis: {line}  (echo {'sent' if on_echo else 'failed'} in {time.time() - t0:.1f} s)", flush=True)
+    on_bar = await asyncio.to_thread(lambda: hands.up() and hands.say(line))
+    on_echo = not on_bar and await asyncio.to_thread(echo.say_now, line)
+    where = "bar" if on_bar else "echo sent" if on_echo else "echo failed"
+    print(f"Jarvis: {line}  ({where} in {time.time() - t0:.1f} s)", flush=True)
     face.state("speaking", line)
-    if not on_echo:
+    if not on_echo and not on_bar:
         speak_on_laptop(line)
     seconds = echo.speak_seconds(line) if on_echo else speech_seconds(line)
     wait = ECHO_DELAY if on_echo else 0.3
@@ -444,6 +461,7 @@ async def speak(fx, line, effect=True):
 
 GREETING_WORDS = {"i'm back", "im back", "i am back", "i'm home", "i am home", "back", "home", ""}
 QUESTION_SILENCE = 1.2                 # stop recording the question after this much quiet
+START_SILENCE = 4.0                    # wait this long for the first word
 FOLLOW_UP = 5.0                        # seconds after he finishes talking that you can just carry on
 QUESTION_MAX = 12.0                     # never record longer than this
 
@@ -521,7 +539,8 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
     face.state("listening")
     if not one_breath:
         sounds.start()                                   # "I'm listening"
-    audio, quiet, start = bytearray(phrase_audio), 0.0, time.time()
+        await asyncio.to_thread(hands.hear, True)
+    audio, quiet, start, loud = bytearray(phrase_audio), 0.0, time.time(), 0
     while not one_breath and time.time() - start < QUESTION_MAX:
         try:
             item = await asyncio.wait_for(blocks.get(), 1)
@@ -535,12 +554,47 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
             chunk = item
         audio += chunk
         quiet = quiet + 0.1 if rms(chunk) < max(400, noise * 3) else 0.0
-        if quiet >= QUESTION_SILENCE:
+        loud += quiet == 0.0
+        if quiet >= (QUESTION_SILENCE if loud >= 3 else START_SILENCE):
             break
     sounds.stop()                                        # "got it": not listening any more
+    if not one_breath:
+        await asyncio.to_thread(hands.hear, False)
     heard = await asyncio.to_thread(brain.transcribe, gain(bytes(audio)))
     print(f"  you said: {heard!r}  ({time.time() - t0:.1f} s)", flush=True)
+    if await hand_over(heard):
+        return 0.0
     return await answer_question(fx, heard, t0)
+
+
+async def hand_over(heard):
+    """Gives what he said to the small bar, which runs the conversation. False when the bar is not open."""
+    if GUARD["on"] or not await asyncio.to_thread(hands.up):   # guarding: nobody's voice works the screen
+        return False
+    question = brain.after_wake_word(heard)
+    word = question.lower().strip(" .,!?")
+    if own_voice(heard) or not word or (rubbish(question) and word not in hands.SHORT):
+        print(f"  nothing to hand over ({heard!r})", flush=True)
+        face.state("idle")
+        return True
+    BAR["voice"] = await asyncio.to_thread(hands.ask, question)
+    return BAR["voice"]
+
+
+LIGHTS = {"looking": None}             # the search for the light strip that is going on
+BAR = {"voice": False}                 # the bar is busy with something he said, not typed
+
+
+async def reply_to_bar(fx, text, plain):
+    """The bar asks: Jarvis's own answer, or "screen" when it is a job for the bar itself."""
+    question = brain.after_wake_word(text)
+    if hands.wants(question, commands.parse(question), plain, lambda name: name.lower().strip() in {**pc.APPS, **pc.SITES}):
+        print(f"  screen job: {question!r}", flush=True)
+        return {"screen": True}
+    lines = []
+    REPLY.set(lines)                                     # this task only: every line goes back to the bar
+    await answer_question(fx, question, typed=True)
+    return {"say": " ".join(lines) or "I didn't catch that, sir."}
 
 
 def own_voice(heard, window=40.0):
@@ -612,8 +666,8 @@ async def answer_question(fx, heard, t0=None, typed=False):
         if not reply:
             reply = "Sorry, sir, I couldn't reach my systems."
         return await speak(fx, reply, effect=not music_running())
-    if fx.strip is None:
-        await fx.ensure(timeout=2)
+    if fx.strip is None and (LIGHTS["looking"] is None or LIGHTS["looking"].done()):
+        LIGHTS["looking"] = asyncio.create_task(fx.ensure(timeout=2))   # meanwhile: an answer never waits for the strip
     before = fx.snapshot()
     if fx.strip is not None and not music_running():
         await fx.thinking()
@@ -785,6 +839,10 @@ async def listen():
     ascend_link.start()
     cleanup.start()
 
+    loop = asyncio.get_running_loop()
+    face.ASK["run"] = lambda text, plain: asyncio.run_coroutine_threadsafe(
+        reply_to_bar(fx, text, plain), loop).result(60)
+
     async def injected_questions():
         """Test questions from POST 127.0.0.1:8766/inject (no microphone needed)."""
         nonlocal_busy = 0.0
@@ -855,15 +913,16 @@ async def listen():
                 print("  eyes: room empty, lights off", flush=True)
                 await fx.off()
     asyncio.create_task(on_sight())
-    await asyncio.to_thread(echo.warm_up)
+    if not SMALL:
+        await asyncio.to_thread(echo.warm_up)
 
     async def keep_warm():
         while True:
             await asyncio.sleep(45)
             await asyncio.to_thread(echo.warm_up)
-    asyncio.create_task(keep_warm())
+    if not SMALL:
+        asyncio.create_task(keep_warm())
     blocks = asyncio.Queue()
-    loop = asyncio.get_running_loop()
 
     # Every mic Jarvis can hear through gets its OWN wake-word listener (laptop, EyeToy, jack), so each hears
     # whole words. Whichever catches "Jarvis" records the question, from that same mic.
@@ -883,7 +942,20 @@ async def listen():
                 if WATCHERS:
                     await asyncio.to_thread(stop_cctv)     # finish the video files and turn the cameras off
                 os._exit(0)
-    asyncio.create_task(stop_when_window_closes())
+
+    async def stop_when_bar_closes():
+        """The same rule without a window: when the small bar is closed, Jarvis switches off."""
+        gone, limit = time.time(), 120.0                   # the bar may still be loading
+        while True:
+            await asyncio.sleep(2)
+            if await asyncio.to_thread(hands.status) is not None:
+                gone, limit = time.time(), 15.0
+            elif time.time() - gone > limit and not face.viewers():
+                print("The bar is closed: Jarvis switching off.", flush=True)
+                if WATCHERS:
+                    await asyncio.to_thread(stop_cctv)
+                os._exit(0)
+    asyncio.create_task(stop_when_bar_closes() if SMALL else stop_when_window_closes())
     import contextlib
     with contextlib.ExitStack() as mics:
         names = []
@@ -911,14 +983,47 @@ async def listen():
         state = {n: {"rec": rec if n == names[0] else new_rec(), "agc": AutoGain(), "noise": 300.0,
                      "phrase": bytearray()} for n in names}
         busy_until, follow_until = 0.0, 0.0
+
+        def fresh_ears():
+            while not blocks.empty():
+                blocks.get_nowait()
+            for other in state.values():                   # every ear starts fresh after a reply
+                other["rec"].Reset()
+                other["phrase"] = bytearray()
+
+        async def follow_the_bar():
+            """After the bar has answered something he said, listen on for a moment without the wake word."""
+            nonlocal busy_until, follow_until
+            talking = False
+            while True:
+                await asyncio.sleep(0.3 if talking or BAR["voice"] else 1.0)
+                s = await asyncio.to_thread(hands.status) or {}
+                if s.get("speaking"):
+                    talking = True
+                    busy_until = time.time() + 1.5         # his own voice is in the room
+                elif talking:
+                    talking = False
+                    fresh_ears()
+                    busy_until = time.time() + 0.4
+                    if BAR["voice"]:
+                        BAR["voice"] = bool(s.get("busy"))
+                        follow_until = busy_until + FOLLOW_UP
+        asyncio.create_task(follow_the_bar())
         sounds.ready()                                   # start-up chime: he's loaded and listening
         while True:
             mic, data = await blocks.get()
             st = state[mic]
             level = rms(data)
             mic_level[mic] = max(level, mic_level[mic] * 0.8)    # live level for the settings panel
-            if mic in mic_off:
-                continue                                   # switched off in settings
+            if mic in mic_off or not face.EARS["on"]:
+                continue                                   # switched off in settings, or muted on the bar
+            if face.LISTEN.is_set():                       # the mic button on the bar
+                face.LISTEN.clear()
+                print("mic button: listening", flush=True)
+                fresh_ears()
+                await handle(fx, b"", blocks, st["noise"], mic=mic)
+                fresh_ears()
+                continue
             if level < st["noise"] * 2:
                 st["noise"] = st["noise"] * 0.98 + level * 0.02  # slowly tracks that mic's background noise
             noise = st["noise"]
@@ -942,15 +1047,19 @@ async def listen():
             if back_home and not is_wake(result):
                 print("  CCTV: heard 'I'm back' (no wake word needed while watching)", flush=True)
                 said = said                                    # the phrase itself is the request
+            if is_wake(result) and time.time() < busy_until and "stop" in text.split():
+                print("heard:", text, "(while talking)", flush=True)
+                await asyncio.to_thread(hands.ask, "stop")
+                continue
             if (is_wake(result) or follow_up or back_home) and time.time() > busy_until:
                 if follow_up and not is_wake(result):
                     print("  follow-up (no wake word needed)", flush=True)
                     follow_until = 0.0                             # window used: no closing chime
                 print("heard:", text, f"(mic: {mic})", flush=True)
-                quick = quick_command(result)
+                quick = quick_command(result) or (hands.up() and hands.short_answer(result))
                 if quick:                                  # clear simple command: act now, skip the slow transcription
                     print(f"  quick: {quick!r} (no second transcription)", flush=True)
-                    busy = await answer_question(fx, "Jarvis, " + quick)
+                    busy = 0.0 if await hand_over("Jarvis, " + quick) else await answer_question(fx, "Jarvis, " + quick)
                 else:
                     busy = await handle(fx, said, blocks, noise, said_more_after_wake(result), mic)
                 busy_until = time.time() + busy + 2.5          # ignore the Echo's own voice (its delay varies)
@@ -968,11 +1077,9 @@ async def listen():
                             sounds.stop()
                     asyncio.get_running_loop().call_later(max(0.0, busy_until - time.time()), open_window)
                     asyncio.get_running_loop().call_later(max(0.0, follow_until - time.time()), close_window)
-                while not blocks.empty():
-                    blocks.get_nowait()
-                for other in state.values():               # every ear starts fresh after a reply
-                    other["rec"].Reset()
-                    other["phrase"] = bytearray()
+                else:                                      # the bar has it: follow_the_bar opens the window
+                    busy_until = follow_until = 0.0
+                fresh_ears()
 
 
 async def test():

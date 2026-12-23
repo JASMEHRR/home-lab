@@ -104,3 +104,13 @@ def test_teaching():
     assert act("remember this as my water bottle") == ("learn_object", "water bottle")
     assert act("remember this object, it's my keys") == ("learn_object", "keys")
     assert act("forget the keys object") == ("forget_object", "keys")
+
+
+def test_the_way_people_really_say_it():
+    assert act("It's too dark in here") == ("brighter", 25)
+    assert act("Jarvis, it's too bright in here") == ("dimmer", 25)
+    assert act("I can't hear it") == ("volume", "up")
+    assert act("this song is trash") == ("media", "next")
+    assert act("put on some lofi") == ("youtube", "lofi")
+    assert act("put on the lights") is None                 # not YouTube: left to the model
+    assert act("I can't hear you") is None

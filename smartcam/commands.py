@@ -136,6 +136,19 @@ def parse(text):
             "use your eyes", "take a look"):
         return Command("look", "both", reply="")
 
+    # the way people really say it (the model is slow and often wrong with these)
+    if _has(t, "too dark in here", "too dark here", "it s too dark", "so dark in here"):
+        return Command("brighter", 25, reply="Brighter.")
+    if _has(t, "too bright in here", "too bright here", "it s too bright", "so bright in here"):
+        return Command("dimmer", 25, reply="Dimmer.")
+    if re.search(r"\bcan(?: ?not| ?t) hear (?:it|that|the (?:music|song|video|movie))\b", t):
+        return Command("volume", "up", reply="Louder.")
+    if re.search(r"\b(?:this|that) (?:song|track) (?:is (?:so |really )?(?:trash|bad|mid|boring|terrible|awful|garbage)|sucks)\b", t):
+        return Command("media", "next", reply="Next one.")
+    m = re.match(r"(?i)^(?:please\s+)?put on some (.+)$", raw)
+    if m:
+        return Command("youtube", m.group(1), reply=f"Playing {m.group(1)} on YouTube.")
+
     # laptop media and volume
     media_word = r"(music|song|songs|track|video|it|this|playback|spotify|youtube)"
     if re.search(rf"\b(pause|stop) (the )?{media_word}\b", t) or re.fullmatch(r" (pause|stop) ", t):

@@ -16,3 +16,10 @@
 - 2026-12-01 Lights now go through python-kasa (one connection): the strip's own built-in effects (Ocean, Aurora, Rainbow, Sunrise, Sunset, Raindrop, Lightning, Spring, Icicle) and its own smooth fades. "oceanic" = Ocean. Two connections at once knocked each other off, so music mode runs inside Jarvis too. Undo: git revert the effects.py rewrite.
 - 2026-12-01 "I'm back ..." at the start of a sentence is always the greeting (ends any mode); "going to another room", "heading out", "good night", "bye" turn the lights off. "music mode" is ignored when only talked about ("why is it still on music mode").
 - 2026-12-01 Tapo's own "react to music" listens through the phone's mic in the Tapo app; the strip has no mic and can't be told to do it from the laptop. Jarvis's music mode is the laptop-mic version.
+
+- 2026-12-23 One Jarvis: the small orb (localdive, D:\Apps\localdive) is now his face, voice and hands; this program runs hidden behind it (`--small`) for the wake word, lights, cameras and chat. Undo: start `jarvis_launch.pyw --window` for the old window, or take [jarvis] out of localdive's config.toml.
+- 2026-12-23 Brain in the small version: qwen3.5:2b, shared with the bar. Measured: chat 1.3-2.6 s against 4-6 s for the 4B, home choices 3 s against 11 s (but 2 of 6 right against 4 of 6), and swapping two brains costs 8-9 s each time. The phrases it got wrong are now instant rules. Undo: JARVIS_LLM in jarvis_launch.pyw.
+- 2026-12-23 Voice: the free "George" voice (Kokoro) was liked but starts after 2.5-4.7 s. Fixed lines are recorded by George once and play at once; new sentences use a quick copy of him (Pocket TTS). Undo: take [tts] out of localdive's config.toml.
+- 2026-12-23 Alexa is no longer used while the small orb is open (Voice Monkey's free monthly amount is also used up until 28 Dec).
+- 2026-12-23 Security: only this laptop and Jarvis's own page may talk to port 8770 (Host and Origin check); websites could send orders and read the phone link before. The phone page and CCTV mode can never start screen jobs.
+- 2026-12-23 The mic button on the orb means "listen now"; mute is in the menu of the icon next to the clock.

@@ -21,6 +21,9 @@ _last = {"state": "idle", "text": "", "at": time.time()}
 STOP = threading.Event()
 COMMANDS = []                          # button presses waiting for jarvis.py
 MICS = {"list": lambda: [], "set": lambda name, on: None}   # filled in by jarvis.py
+ASK = {"run": None}                    # the small bar's questions: run(text, plain) -> answer; filled in by jarvis.py
+EARS = {"on": True}                    # the bar's microphone switch
+LISTEN = threading.Event()             # the bar's mic button: listen now, no wake word needed
 
 
 CAM_CHOICES = ("both", "eyetoy", "laptop")
@@ -123,14 +126,68 @@ class Handler(SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def from_here(self):
+        """Only programs on this laptop and Jarvis's own page. Without this any website open in a browser
+        could send him orders, or read the phone link."""
+        port = self.server.server_address[1]
+        own = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        if self.headers.get("Host") in own and (origin is None or origin in {"http://" + o for o in own}):
+            return True
+        self.send_response(403)
+        self.end_headers()
+        return False
+
+    def body(self):
+        data = json.loads(self.sent or b"{}")
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+        return data
+
     def do_POST(self):
-        if self.path == "/stop":
+        # read it all before any answer: Windows cuts the line when something is left unread
+        size = self.headers.get("Content-Length", "")
+        self.sent = self.rfile.read(min(65536, int(size))) if size.isdigit() else b""
+        if not self.from_here():
+            return
+        if self.path == "/ping":                      # the bar asks whether Jarvis runs
+            self.send_response(204)
+            self.end_headers()
+        elif self.path == "/listen":                  # the bar's mic button
+            LISTEN.set()
+            self.send_response(204)
+            self.end_headers()
+        elif self.path == "/ears":                    # the bar's microphone switch
+            try:
+                EARS["on"] = bool(self.body().get("on", True))
+                self.send_response(204)
+            except ValueError:
+                self.send_response(400)
+            self.end_headers()
+        elif self.path == "/ask":                     # the bar: answer this, or say that it is a screen job
+            try:
+                data = self.body()
+                reply = ASK["run"](str(data.get("text", ""))[:2000], bool(data.get("plain"))) if ASK["run"] else None
+            except ValueError:
+                reply = None
+            except Exception as e:                    # the bar then carries on by itself
+                print("could not answer the bar:", type(e).__name__, str(e)[:100], flush=True)
+                reply = None
+            if reply is None:
+                self.send_response(503)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(reply).encode())
+        elif self.path == "/stop":
             STOP.set()
             self.send_response(204)
             self.end_headers()
         elif self.path == "/mics":                    # settings panel: switch a mic on or off
             try:
-                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+                data = self.body()
                 MICS["set"](str(data.get("name", "")), bool(data.get("on", True)))
                 self.send_response(204)
             except ValueError:
@@ -138,7 +195,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
         elif self.path == "/signal":                  # Claude Code hooks: permission / done / waiting / error
             try:
-                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+                data = self.body()
                 with _lock:
                     SIGNALS.append(str(data.get("signal", ""))[:20])
                 self.send_response(204)
@@ -147,7 +204,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
         elif self.path == "/cmd":                     # buttons on the face: run a command as if he said it
             try:
-                data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0) or 0)) or b"{}")
+                data = self.body()
                 run_text(data.get("text", ""))
                 self.send_response(204)
             except ValueError:
@@ -158,6 +215,8 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
 
     def do_GET(self):
+        if not self.from_here():
+            return
         if self.path == "/lightfx":                   # settings panel: is the light effects switch on?
             import effects
             body = json.dumps({"on": effects.fx_enabled(), "cams": cctv_cams()}).encode()

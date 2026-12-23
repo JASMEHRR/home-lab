@@ -1,7 +1,9 @@
 """
 Starts Jarvis in the background with no console window (run with pythonw).
-Jarvis keeps listening when his face window is closed; saying "Jarvis" brings the face back.
-If Jarvis is already running, this just opens his face.
+
+  (nothing)   the small Jarvis: the orb on the screen (localdive in D:\\Apps), which starts --small by itself
+  --small     his ears, lights, cameras and chat, without a window. Ends when the small bar is closed
+  --window    the old full window in Chrome. If Jarvis is already running, this just opens it
 Log: smartcam/jarvis.log
 """
 import os
@@ -14,6 +16,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIBS = r"C:\Users\jasme\posture-pylibs"
 CHROME = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 URL = "http://127.0.0.1:8770"
+BAR = r"D:\Apps\localdive\venv\Scripts\pythonw.exe"
+SMALL = "--small" in sys.argv
+
+if not SMALL and "--window" not in sys.argv and os.path.isfile(BAR):
+    subprocess.Popen([BAR, "-m", "localdive", "up"], cwd=os.path.dirname(BAR))   # shows itself if it already runs
+    sys.exit()
 
 
 def running():
@@ -52,7 +60,8 @@ def wait_and_open(seconds=180):
 import ctypes  # noqa: E402
 _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\JarvisSingleInstance")
 if ctypes.windll.kernel32.GetLastError() == 183:          # ERROR_ALREADY_EXISTS: Jarvis is already starting/running
-    wait_and_open()
+    if not SMALL:
+        wait_and_open()
     sys.exit()
 
 sys.path.insert(0, LIBS)
@@ -71,7 +80,11 @@ def open_face_when_ready():
 
 
 import threading  # noqa: E402
-threading.Thread(target=open_face_when_ready, daemon=True).start()
+if SMALL:
+    os.environ["JARVIS_SMALL"] = "1"
+    os.environ.setdefault("JARVIS_LLM", "qwen3.5:2b")     # the bar's own brain: two would push each other off the card
+else:
+    threading.Thread(target=open_face_when_ready, daemon=True).start()
 os.makedirs(os.path.join(HERE, "logs"), exist_ok=True)
 log = open(os.path.join(HERE, "logs", "jarvis.log"), "a", buffering=1, encoding="utf-8")
 sys.stdout = sys.stderr = log

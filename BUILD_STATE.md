@@ -43,3 +43,9 @@ Finished. Waiting on voice tests in the room (far-field distance, end-to-end tim
   (phone hotspot). Then: start Jarvis (bridge binds 100.x), run `py smartcam\send_bridge_key.py` (key to fedora, local copy deleted).
 - deviation: Whisper small.en on GPU not possible yet: cuBLAS borrowed from Ollama, but cuDNN is missing and the small.en download
   is blocked on college Wi-Fi. Using base on CPU (~0.8 s).
+
+## One Jarvis (2026-12-23)
+- Start menu "Jarvis", the login entry `localdive` and `jarvis_launch.pyw` all start the small orb; the orb starts `jarvis_launch.pyw --small`.
+- `smartcam/hands.py`: link to the orb (ask, say, hear, status, with the token from its instance.json) and `wants()`, the rule for what is a screen job.
+- `POST 127.0.0.1:8770/ask` {text, plain} -> {"say": ...} or {"screen": true}; also `/listen`, `/ears`, `/ping`.
+- The orb's code: D:\Apps\localdive\src (branch batcomp-fixes, never pushed). George's lines: D:\Apps\localdive\record_lines.py after a change in quips.py.
