@@ -23,3 +23,5 @@
 - 2026-12-23 Alexa is no longer used while the small orb is open (Voice Monkey's free monthly amount is also used up until 28 Dec).
 - 2026-12-23 Security: only this laptop and Jarvis's own page may talk to port 8770 (Host and Origin check); websites could send orders and read the phone link before. The phone page and CCTV mode can never start screen jobs.
 - 2026-12-23 The mic button on the orb means "listen now"; mute is in the menu of the icon next to the clock.
+- 2026-12-23 Saying "Jarvis" while he talks makes him go quiet and listen. After a question said in one breath he waits 0.5 s more, because a short pause cut questions in half. Undo: BREATH in jarvis.py.
+- 2026-12-23 The external mic was switched off in his settings (JARVIS_MICS_OFF), so he heard nothing at all; switched on for the wake word JasMehr asked for.

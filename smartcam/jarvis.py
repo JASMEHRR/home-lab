@@ -463,6 +463,7 @@ async def speak(fx, line, effect=True, now=False):
 GREETING_WORDS = {"i'm back", "im back", "i am back", "i'm home", "i am home", "back", "home", ""}
 QUESTION_SILENCE = 1.2                 # stop recording the question after this much quiet
 START_SILENCE = 4.0                    # wait this long for the first word
+BREATH = 0.5                           # after "Jarvis, who invented" wait this much more: he may only be taking a breath
 FOLLOW_UP = 5.0                        # seconds after he finishes talking that you can just carry on
 QUESTION_MAX = 12.0                     # never record longer than this
 
@@ -507,6 +508,14 @@ def rms(chunk):
     return float(np.sqrt(np.mean(a * a))) if len(a) else 0.0
 
 
+def called_in_between(rec):
+    """Jarvis is talking and somebody says his name: sure enough to go quiet?"""
+    if "jarvis" not in json.loads(rec.PartialResult()).get("partial", "").split():
+        return False
+    words = json.loads(rec.FinalResult()).get("result", [])
+    return any(w.get("word") == "jarvis" and w.get("conf", 0) >= WAKE_CONFIDENCE for w in words)
+
+
 def said_more_after_wake(result):
     """True if the wake-word phrase already had words after "jarvis" (question said in one breath)."""
     words = [w.get("word") for w in result.get("result", [])]
@@ -542,7 +551,7 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
         sounds.start()                                   # "I'm listening"
     await asyncio.to_thread(hands.hear, True)            # the orb comes up
     audio, quiet, start, loud = bytearray(phrase_audio), 0.0, time.time(), 0
-    while not one_breath and time.time() - start < QUESTION_MAX:
+    while time.time() - start < QUESTION_MAX:
         try:
             item = await asyncio.wait_for(blocks.get(), 1)
         except asyncio.TimeoutError:
@@ -556,7 +565,7 @@ async def handle(fx, phrase_audio, blocks, noise, one_breath=False, mic=None):
         audio += chunk
         quiet = quiet + 0.1 if rms(chunk) < max(400, noise * 3) else 0.0
         loud += quiet == 0.0
-        if quiet >= (QUESTION_SILENCE if loud >= 3 else START_SILENCE):
+        if quiet >= (QUESTION_SILENCE if loud >= 3 else BREATH if one_breath else START_SILENCE):
             break
     sounds.stop()                                        # "got it": not listening any more
     await asyncio.to_thread(hands.hear, False)
@@ -582,7 +591,8 @@ async def hand_over(heard):
 
 
 LIGHTS = {"looking": None}             # the search for the light strip that is going on
-BAR = {"voice": False}                 # the bar is busy with something he said, not typed
+BAR = {"voice": False,                 # the bar is busy with something he said, not typed
+       "talking": False, "cut": False}  # the bar is speaking; he was interrupted
 
 
 async def reply_to_bar(fx, text, plain):
@@ -1005,7 +1015,10 @@ async def listen():
             while True:
                 await asyncio.sleep(0.3 if talking or BAR["voice"] else 1.0)
                 s = await asyncio.to_thread(hands.status) or {}
-                if s.get("speaking"):
+                BAR["talking"] = bool(s.get("speaking"))
+                if BAR["cut"]:                             # interrupted: the ears are open already
+                    BAR["cut"] = talking = BAR["talking"]
+                elif s.get("speaking"):
                     talking = True
                     busy_until = time.time() + 1.5         # his own voice is in the room
                 elif talking:
@@ -1042,6 +1055,12 @@ async def listen():
             if clipped(data):                              # distorting block: don't feed garbage to the ear
                 continue
             if not st["rec"].AcceptWaveform(st["agc"](data, noise)):
+                if BAR["talking"] and not BAR["cut"] and called_in_between(st["rec"]):
+                    print("called while talking: quiet, and listening", flush=True)
+                    BAR.update(cut=True, talking=False, voice=False)
+                    await asyncio.to_thread(hands.ask, "stop")
+                    fresh_ears()
+                    busy_until, follow_until = 0.0, time.time() + FOLLOW_UP
                 continue                           # wait for a finished phrase: partials have no confidence
             result = json.loads(st["rec"].Result())
             text = result.get("text", "")
