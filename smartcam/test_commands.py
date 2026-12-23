@@ -63,7 +63,9 @@ def test_builtin_effects():
 
 
 def test_laptop_controls():
-    assert act("pause the music") == ("media", "play_pause")
+    assert act("pause the music") == ("media", "pause")
+    assert act("pause spotify") == ("media", "pause")
+    assert act("play spotify") == ("media", "play spotify")
     assert act("skip this track") == ("media", "next")
     assert act("next song") == ("media", "next")
     assert act("previous song") == ("media", "previous")
@@ -128,8 +130,8 @@ def test_the_way_people_really_say_it():
     ("go to google and look up flights to Goa", ("search", "flights to Goa")),
     ("play Never Gonna Give You Up", ("youtube", "Never Gonna Give You Up")),
     ("open youtube", ("open", "youtube")),
-    ("play the music", ("media", "play_pause")),
-    ("play it", ("media", "play_pause")),
+    ("play the music", ("media", "play")),
+    ("play it", ("media", "play")),
 ])
 def test_open_and_play_is_one_job(said, wanted):
     assert act(said) == wanted

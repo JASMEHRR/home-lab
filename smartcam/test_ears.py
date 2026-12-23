@@ -84,3 +84,25 @@ def test_names_are_written_as_people_write_them(monkeypatch):
     monkeypatch.setitem(jarvis.quips.QUIPS, "open", ["Opening {arg}."])
     assert jarvis.quips.line("open", "mcdonald's menu") == "Opening Mcdonald's Menu."
     assert "{arg}" not in jarvis.quips.line("search", "mr who's the boss")
+
+
+class Lights:
+    pass
+
+
+@pytest.mark.parametrize("arg, plays, said, opened", [
+    ("pause", True, "", []), ("pause", False, "Nothing is playing, sir.", []),
+    ("play spotify", True, "", []), ("play spotify", False, "I've opened Spotify", ["spotify"]),
+])
+def test_he_only_says_paused_when_something_was_paused(monkeypatch, arg, plays, said, opened):
+    asked, seen = [], []
+    monkeypatch.setattr(pc, "media", lambda what: asked.append(what) or plays)
+    monkeypatch.setattr(pc, "open_thing", seen.append)
+    reply = asyncio.run(jarvis.do_action(Lights(), "media", arg))
+    assert reply.startswith(said) and bool(reply) is bool(said)
+    assert asked == [arg.split()[0]] and seen == opened
+
+
+def test_no_jokes_in_his_fixed_lines():
+    text = str(jarvis.quips.QUIPS) + str(jarvis.quips.GREETINGS)
+    assert not any(word in text.lower() for word in ("bro", "vibe", "slaps", "lowkey", "no cap", "rip"))

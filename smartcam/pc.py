@@ -5,6 +5,7 @@ sites or apps. Media keys work with whatever is playing (Spotify, YouTube in Chr
 import ctypes
 import os
 import re
+import subprocess
 import time
 import urllib.parse
 import urllib.request
@@ -28,6 +29,17 @@ def key(name, times=1):
         ctypes.windll.user32.keybd_event(code, 0, 0, 0)
         ctypes.windll.user32.keybd_event(code, 0, 2, 0)
         time.sleep(0.03)
+
+
+def media(what):
+    """pause, play, toggle, next, previous or stop. True when a program did it, False when nothing was playing."""
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "media.ps1")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-Do", what],
+                             capture_output=True, text=True, timeout=12, creationflags=0x08000000)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return out.stdout.strip() == "ok"
 
 
 def volume(direction, steps=5):

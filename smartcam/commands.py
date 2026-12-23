@@ -164,9 +164,9 @@ def parse(text):
     # laptop media and volume
     media_word = r"(music|song|songs|track|video|it|this|playback|spotify|youtube)"
     if re.search(rf"\b(pause|stop) (the )?{media_word}\b", t) or re.fullmatch(r" (pause|stop) ", t):
-        return Command("media", "play_pause", reply="Paused.")
+        return Command("media", "pause", reply="Paused.")
     if re.search(rf"\b(play|resume|unpause|continue) (the )?{media_word}\b", t) or re.fullmatch(r" (play|resume) ", t):
-        return Command("media", "play_pause", reply="Playing.")
+        return Command("media", "play spotify" if _has(t, "spotify") else "play", reply="Playing.")
     if re.search(rf"\b(next|skip)( {media_word}| this)?\b", t) and not _has(t, "next week", "next time"):
         return Command("media", "next", reply="Next one.")
     if re.search(rf"\b(previous|last|go back)( {media_word})\b", t):
